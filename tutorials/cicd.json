@@ -1,0 +1,672 @@
+{
+ "format": 1,
+ "version": 1,
+ "chapters": [
+  {
+   "id": "ci-basics",
+   "level": "BEGINNER",
+   "title": "CI/CD basics",
+   "emoji": "🔁",
+   "blurb": "Continuous integration, delivery and deployment.",
+   "topics": [
+    {
+     "id": "ci-what",
+     "title": "CI, continuous delivery and continuous deployment",
+     "simple": "A bakery where every new recipe is test-baked the moment it's written (CI), every tested cake is boxed and ready on the shelf (continuous delivery), and in the boldest bakeries every ready cake goes straight to the shop window automatically (continuous deployment).",
+     "pro": "Continuous integration merges small changes into main frequently, with every change built and tested automatically. Continuous delivery keeps main always releasable, producing deployable artefacts and deploying to production at the push of a button. Continuous deployment releases every passing change to production automatically.",
+     "inside": [
+      "The pipeline is the single path to production: build → unit tests → static checks → package → integration tests → deploy to staging → (approval) → production.",
+      "Fast feedback is the core value: a pipeline that takes an hour gets bypassed or batched; aim for minutes on the main path.",
+      "Build once, deploy many: the same artefact (image digest) moves through environments; only configuration differs.",
+      "DORA metrics measure delivery performance: deployment frequency, lead time for changes, change failure rate and time to restore.",
+      "Small, frequent releases reduce risk: each change is small enough to understand, review and roll back."
+     ],
+     "code": "# the shape of a typical pipeline\non push to a branch:   build → unit tests → lint/static analysis → package (image)\non pull request:       + integration tests + security scans → required checks for merge\non merge to main:      deploy to staging → smoke tests → (approval) → production → verify\n\n# DORA questions to ask your team\nHow often do we deploy?               How long from commit to production?\nWhat % of deploys cause incidents?    How fast do we recover?",
+     "pitfalls": [
+      "Rebuilding a different artefact for each environment.",
+      "Pipelines so slow developers batch huge changes.",
+      "Manual steps nobody else knows how to do."
+     ],
+     "quiz": [
+      {
+       "q": "What does 'build once, deploy many' mean?",
+       "right": "The same artefact is promoted through every environment",
+       "wrong": [
+        "Each environment builds its own",
+        "Only build on Fridays",
+        "One deployment per year"
+       ],
+       "why": "Only configuration differs."
+      },
+      {
+       "q": "Continuous delivery vs continuous deployment?",
+       "right": "Delivery keeps every change deployable; deployment releases each automatically",
+       "wrong": [
+        "They're identical",
+        "Deployment needs manual approval always",
+        "Delivery means no tests"
+       ],
+       "why": "The difference is the automatic production release."
+      }
+     ],
+     "lang": "text"
+    },
+    {
+     "id": "ci-actions",
+     "title": "GitHub Actions: workflows, jobs and steps",
+     "simple": "A to-do list that GitHub follows whenever something happens: 'when someone pushes, grab a fresh workbench (runner), check out the code, set up Java, run the tests'. Each list is a workflow; each workbench is a job.",
+     "pro": "Workflows live in .github/workflows/*.yml and run on events (push, pull_request, schedule, workflow_dispatch, release). A workflow has jobs that run on runners (GitHub-hosted or self-hosted) in parallel unless linked with needs; jobs have steps that run shell commands or reusable actions (uses:).",
+     "inside": [
+      "Each job starts on a fresh virtual machine (or container), so files are shared between jobs only through artifacts or caches.",
+      "Actions are versioned repositories (actions/checkout@v4); pin third-party actions to a full commit SHA for supply-chain safety.",
+      "Contexts and expressions (${{ github.ref }}, ${{ secrets.X }}, if: conditions) control behaviour.",
+      "Matrix builds run the same job across combinations (Java 21 and 25, Linux and macOS).",
+      "Concurrency groups cancel outdated runs (a new push cancels the previous run of the same branch)."
+     ],
+     "code": "# .github/workflows/ci.yml\nname: CI\non:\n  push: { branches: [main] }\n  pull_request:\nconcurrency:\n  group: ci-${{ github.ref }}\n  cancel-in-progress: true\njobs:\n  test:\n    runs-on: ubuntu-latest\n    strategy:\n      matrix: { java: [21, 25] }\n    steps:\n      - uses: actions/checkout@v4\n      - uses: actions/setup-java@v4\n        with: { distribution: temurin, java-version: \"${{ matrix.java }}\", cache: maven }\n      - run: ./mvnw -B verify",
+     "pitfalls": [
+      "Unpinned third-party actions.",
+      "Expecting files from one job to exist in another.",
+      "No cancellation of outdated runs, wasting minutes."
+     ],
+     "quiz": [
+      {
+       "q": "How do two jobs share a built file?",
+       "right": "Upload and download it as an artifact",
+       "wrong": [
+        "They share a disk automatically",
+        "Through environment variables",
+        "They can't"
+       ],
+       "why": "Each job runs on a fresh runner."
+      },
+      {
+       "q": "What does `needs:` do?",
+       "right": "Makes a job wait for other jobs to finish",
+       "wrong": [
+        "Installs dependencies",
+        "Sets secrets",
+        "Picks a runner"
+       ],
+       "why": "Without it, jobs run in parallel."
+      }
+     ],
+     "lang": "yaml"
+    },
+    {
+     "id": "ci-tests",
+     "title": "The test pyramid in a pipeline",
+     "simple": "Quality checks in a car factory: thousands of quick checks on each bolt, hundreds on each assembled part, and a few full test drives at the end. Full test drives for every bolt would stop the factory.",
+     "pro": "Run many fast unit tests, fewer integration tests (real database via Testcontainers, slices) and a small number of end-to-end tests. Put fast checks first so failures appear in minutes. Add static analysis, formatting, dependency and security scanning as required checks on pull requests.",
+     "inside": [
+      "Order steps by speed and likelihood of failure: compile and lint, then unit tests, then integration tests.",
+      "Flaky tests destroy trust in CI; quarantine and fix them rather than rerunning until green.",
+      "Test reports and coverage uploaded as artifacts or annotations make failures easy to read in the PR.",
+      "Parallelise slow suites across jobs (matrix sharding) instead of one huge job.",
+      "Contract tests catch cross-service breaks earlier and cheaper than full end-to-end environments."
+     ],
+     "code": "jobs:\n  fast:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n      - uses: actions/setup-java@v4\n        with: { distribution: temurin, java-version: \"21\", cache: maven }\n      - run: ./mvnw -B -q spotless:check test           # minutes\n  integration:\n    needs: fast\n    runs-on: ubuntu-latest                              # Docker available for Testcontainers\n    steps:\n      - uses: actions/checkout@v4\n      - uses: actions/setup-java@v4\n        with: { distribution: temurin, java-version: \"21\", cache: maven }\n      - run: ./mvnw -B verify -Pintegration\n      - uses: actions/upload-artifact@v4\n        if: always()\n        with: { name: test-reports, path: \"**/target/surefire-reports\" }",
+     "pitfalls": [
+      "Mostly end-to-end tests (slow and flaky).",
+      "Rerunning flaky tests until they pass.",
+      "Slow checks before fast ones."
+     ],
+     "quiz": [
+      {
+       "q": "Why run unit tests before integration tests?",
+       "right": "They're faster, so most failures are reported sooner",
+       "wrong": [
+        "Integration tests need unit tests' output",
+        "It's a GitHub rule",
+        "To save disk"
+       ],
+       "why": "Fast feedback first."
+      },
+      {
+       "q": "Best response to a flaky test?",
+       "right": "Quarantine and fix it",
+       "wrong": [
+        "Rerun until green",
+        "Delete all tests",
+        "Ignore failures on main"
+       ],
+       "why": "Flakiness erodes trust in every result."
+      }
+     ],
+     "lang": "yaml"
+    }
+   ]
+  },
+  {
+   "id": "ci-build",
+   "level": "INTERMEDIATE",
+   "title": "Building and shipping artefacts",
+   "emoji": "📦",
+   "blurb": "Caching, artifacts, images, versions and environments.",
+   "topics": [
+    {
+     "id": "ci-caching",
+     "title": "Caching and speeding up pipelines",
+     "simple": "Keeping your tools on a pegboard by the workbench instead of in a shed across the garden. Every job is quicker when you don't fetch the same things every time.",
+     "pro": "Cache dependency downloads (Maven, Gradle, npm) keyed by lockfile hashes, cache Docker layers (BuildKit gha cache), split work into parallel jobs, skip work that didn't change (path filters, build caches like the Gradle build cache), and use bigger runners for CPU-bound builds.",
+     "inside": [
+      "actions/setup-java with cache: maven caches ~/.m2 keyed on pom.xml hashes automatically.",
+      "Cache keys should change when dependencies change; restore-keys give a partial match to start from.",
+      "Docker builds in CI need an external cache (type=gha or registry), since runners start empty.",
+      "Path filters (on.push.paths or dorny/paths-filter) skip unrelated jobs in monorepos.",
+      "Measure: the slowest job determines feedback time; profile pipelines like you profile code."
+     ],
+     "code": "- uses: actions/cache@v4\n  with:\n    path: ~/.gradle/caches\n    key: gradle-${{ runner.os }}-${{ hashFiles('**/*.gradle.kts', 'gradle/libs.versions.toml') }}\n    restore-keys: gradle-${{ runner.os }}-\n\n- uses: docker/setup-buildx-action@v3\n- uses: docker/build-push-action@v6\n  with:\n    push: false\n    tags: shop:ci\n    cache-from: type=gha\n    cache-to: type=gha,mode=max\n\non:\n  push:\n    paths: [ \"services/orders/**\", \"libs/common/**\" ]",
+     "pitfalls": [
+      "No dependency cache (downloading the internet every run).",
+      "Cache keys that never change, serving stale dependencies.",
+      "Running every job for every change in a monorepo."
+     ],
+     "quiz": [
+      {
+       "q": "What should a dependency cache key include?",
+       "right": "A hash of the dependency files (lockfile, pom.xml)",
+       "wrong": [
+        "The date",
+        "A random number",
+        "The commit message"
+       ],
+       "why": "It changes exactly when dependencies change."
+      },
+      {
+       "q": "Why do Docker builds in CI need an external cache?",
+       "right": "Each runner starts empty",
+       "wrong": [
+        "Docker forbids local caches",
+        "Images are encrypted",
+        "Caches are only for Maven"
+       ],
+       "why": "Use type=gha or a registry cache."
+      }
+     ],
+     "lang": "yaml"
+    },
+    {
+     "id": "ci-artifacts",
+     "title": "Versioning, artifacts and container images",
+     "simple": "Stamping every box that leaves the factory with a batch number and the exact recipe used, so if a customer complains you know precisely which batch it was and can reproduce it.",
+     "pro": "Every build produces an identifiable, immutable artefact: a versioned jar in an artifact repository and/or a container image tagged with an immutable version and the commit SHA, referenced by digest when deployed. Attach metadata (labels, SBOM, provenance) so you can trace production back to source.",
+     "inside": [
+      "Tag images with the git SHA (and semver for releases); never deploy mutable tags like latest.",
+      "OCI labels (org.opencontainers.image.revision, .source) record the commit and repository inside the image.",
+      "GitHub Packages / GHCR, Amazon ECR and Artifactory store images and packages with retention policies.",
+      "Provenance attestations (SLSA, actions/attest-build-provenance) prove which workflow built which artefact.",
+      "Keep build numbers monotonic and visible in the app (an /info endpoint) for support."
+     ],
+     "code": "- uses: docker/login-action@v3\n  with: { registry: ghcr.io, username: \"${{ github.actor }}\", password: \"${{ secrets.GITHUB_TOKEN }}\" }\n- uses: docker/metadata-action@v5\n  id: meta\n  with:\n    images: ghcr.io/acme/shop\n    tags: |\n      type=sha\n      type=semver,pattern={{version}}\n- uses: docker/build-push-action@v6\n  id: build\n  with: { push: true, tags: \"${{ steps.meta.outputs.tags }}\", labels: \"${{ steps.meta.outputs.labels }}\" }\n- uses: actions/attest-build-provenance@v2\n  with: { subject-name: ghcr.io/acme/shop, subject-digest: \"${{ steps.build.outputs.digest }}\", push-to-registry: true }",
+     "pitfalls": [
+      "Deploying :latest.",
+      "Artefacts with no link back to a commit.",
+      "Rebuilding for each environment."
+     ],
+     "quiz": [
+      {
+       "q": "Why tag images with the commit SHA?",
+       "right": "It ties each image to exact source code",
+       "wrong": [
+        "It's shorter",
+        "Registries require it",
+        "It speeds up pulls"
+       ],
+       "why": "Traceability from production to code."
+      },
+      {
+       "q": "What does a build provenance attestation prove?",
+       "right": "Which workflow and source produced the artefact",
+       "wrong": [
+        "That tests passed",
+        "That the app is fast",
+        "That the image is small"
+       ],
+       "why": "It's signed metadata about the build."
+      }
+     ],
+     "lang": "yaml"
+    },
+    {
+     "id": "ci-envs",
+     "title": "Environments, approvals and secrets",
+     "simple": "A theatre production: rehearsals in a practice room, a dress rehearsal on stage, then opening night, which the director must approve. The safe keys for the box office are only handed out on opening night.",
+     "pro": "GitHub Environments (dev, staging, production) group deployment jobs with protection rules: required reviewers, wait timers, branch restrictions, and environment-scoped secrets and variables. Production secrets are available only to jobs targeting that environment after approval.",
+     "inside": [
+      "Environment secrets override repository secrets and are exposed only to jobs that declare environment: production.",
+      "Required reviewers turn a deployment into an explicit approval step with an audit trail.",
+      "Deployment branch policies stop feature branches from deploying to production.",
+      "Secrets are masked in logs, but anything derived from them can still leak; never echo them.",
+      "Prefer OIDC federation to cloud providers over long-lived cloud keys in secrets (see the security topic)."
+     ],
+     "code": "jobs:\n  deploy-staging:\n    needs: build\n    environment: staging\n    runs-on: ubuntu-latest\n    steps:\n      - run: ./deploy.sh staging ${{ needs.build.outputs.digest }}\n  deploy-prod:\n    needs: deploy-staging\n    environment:\n      name: production\n      url: https://shop.example.com\n    runs-on: ubuntu-latest\n    steps:\n      - run: ./deploy.sh production ${{ needs.build.outputs.digest }}\n# Settings → Environments → production: required reviewers, deploy from main only",
+     "pitfalls": [
+      "Production credentials as repository-wide secrets.",
+      "Deploying to production from any branch.",
+      "No record of who approved a release."
+     ],
+     "quiz": [
+      {
+       "q": "Who can read an environment-scoped secret?",
+       "right": "Only jobs that target that environment (after its protection rules pass)",
+       "wrong": [
+        "Every job in the repo",
+        "Anyone with read access",
+        "Forked pull requests"
+       ],
+       "why": "Scope secrets tightly."
+      },
+      {
+       "q": "What does a required reviewer on an environment add?",
+       "right": "A manual approval before jobs for that environment run",
+       "wrong": [
+        "Code review on PRs",
+        "Automatic rollbacks",
+        "Faster deployments"
+       ],
+       "why": "With an audit trail."
+      }
+     ],
+     "lang": "yaml"
+    },
+    {
+     "id": "ci-quality",
+     "title": "Static analysis, coverage and quality gates",
+     "simple": "A spell-checker and grammar-checker that read every page before it goes to print, and a rule that the book isn't printed if there are serious errors on any page.",
+     "pro": "Automated quality gates run on every pull request: formatting (Spotless), static analysis (Error Prone, SpotBugs, PMD, SonarQube), dependency vulnerability scanning (Dependabot, OWASP dependency-check), secret scanning and test coverage thresholds. Branch protection makes them required checks before merge.",
+     "inside": [
+      "Formatters remove style debates from code review: the check fails, the author runs the formatter, done.",
+      "Static analysers find bug patterns (null dereferences, resource leaks, broken equals) before tests even run.",
+      "Coverage is a signal, not a goal: enforce it on new code (diff coverage) rather than chasing 100% overall.",
+      "Dependabot or Renovate open PRs to update dependencies; CI proves whether each update is safe.",
+      "Annotations on the PR diff (from SARIF reports) put findings exactly where the problem is."
+     ],
+     "code": "- run: ./mvnw -B spotless:check verify            # formatting + tests + SpotBugs in verify\n- uses: github/codeql-action/init@v3\n  with: { languages: java-kotlin }\n- uses: github/codeql-action/analyze@v3            # results appear as PR annotations\n\n# .github/dependabot.yml\nversion: 2\nupdates:\n  - package-ecosystem: maven\n    directory: /\n    schedule: { interval: weekly }\n    groups: { spring: { patterns: [\"org.springframework*\"] } }",
+     "pitfalls": [
+      "Checks that warn but never fail.",
+      "Chasing 100% coverage with meaningless tests.",
+      "Dependency updates that pile up for months."
+     ],
+     "quiz": [
+      {
+       "q": "Why make quality checks required on pull requests?",
+       "right": "So nothing merges without passing them",
+       "wrong": [
+        "To slow developers down",
+        "To save runner minutes",
+        "GitHub requires it"
+       ],
+       "why": "Optional checks get ignored."
+      },
+      {
+       "q": "Where is coverage most useful to enforce?",
+       "right": "On new or changed code (diff coverage)",
+       "wrong": [
+        "At 100% for the whole project",
+        "Never",
+        "Only on tests"
+       ],
+       "why": "It keeps new code tested without huge legacy rewrites."
+      }
+     ],
+     "lang": "yaml"
+    }
+   ]
+  },
+  {
+   "id": "ci-deploy",
+   "level": "ADVANCED",
+   "title": "Deployment strategies",
+   "emoji": "🚀",
+   "blurb": "Rolling, blue-green, canary, feature flags and database changes.",
+   "topics": [
+    {
+     "id": "ci-push-pull",
+     "title": "Push-based vs pull-based (GitOps) deployment",
+     "simple": "A delivery van that drives to each shop and unloads (push), versus each shop checking the central warehouse list every few minutes and fetching what it's missing (pull).",
+     "pro": "Push-based CD: the pipeline authenticates to the target (cluster, servers, cloud) and applies changes. Pull-based GitOps: CI only updates a desired-state repository; an agent inside the cluster (Argo CD, Flux) pulls and applies it, detecting and reverting drift. Pull keeps cluster credentials out of CI and gives an auditable history in git.",
+     "inside": [
+      "Push is simple and works for any target (serverless, VMs, managed services).",
+      "Pull needs an agent per cluster but scales well across many clusters and reconciles continuously.",
+      "With GitOps, a deploy is a commit that changes an image tag; rollback is a git revert.",
+      "Promotion between environments becomes pull requests between folders or branches of the deploy repo.",
+      "Many teams combine both: push for infrastructure and serverless, pull for Kubernetes workloads."
+     ],
+     "code": "# CI (push of a new image) only edits the deploy repository\n- run: |\n    git clone https://x-access-token:${{ secrets.DEPLOY_REPO_TOKEN }}@github.com/acme/shop-deploy.git\n    cd shop-deploy/k8s/overlays/staging\n    kustomize edit set image ghcr.io/acme/shop=ghcr.io/acme/shop@${{ steps.build.outputs.digest }}\n    git commit -am \"shop: deploy ${{ github.sha }} to staging\" && git push\n\n# Argo CD in the cluster notices the commit and syncs; nothing in CI holds cluster credentials",
+     "pitfalls": [
+      "Giving CI cluster-admin credentials for every cluster.",
+      "Manual kubectl changes in a GitOps-managed cluster (they get reverted).",
+      "No promotion flow between environments."
+     ],
+     "quiz": [
+      {
+       "q": "Main security benefit of pull-based GitOps?",
+       "right": "CI doesn't need credentials to the cluster",
+       "wrong": [
+        "It's faster",
+        "No tests needed",
+        "No git needed"
+       ],
+       "why": "The in-cluster agent pulls the desired state."
+      },
+      {
+       "q": "How do you roll back in a GitOps setup?",
+       "right": "Revert the commit in the deploy repository",
+       "wrong": [
+        "SSH into nodes",
+        "Delete the cluster",
+        "Rebuild the image"
+       ],
+       "why": "The agent syncs the previous state."
+      }
+     ],
+     "lang": "yaml"
+    },
+    {
+     "id": "ci-strategies",
+     "title": "Rolling, blue-green and canary releases",
+     "simple": "Replacing a shop's staff: one by one during the day (rolling), opening an identical shop next door and moving all customers at once (blue-green), or sending a few customers to the new shop first and watching how it goes (canary).",
+     "pro": "Rolling updates replace instances gradually (Kubernetes default). Blue-green runs the new version alongside the old and switches traffic at once, with instant rollback by switching back. Canary sends a small percentage of traffic to the new version, compares metrics, and increases gradually or aborts automatically.",
+     "inside": [
+      "Rolling is cheap but mixes versions during the rollout, so the API and database must be compatible across both.",
+      "Blue-green needs double capacity during the switch but gives a clean cut-over and instant rollback.",
+      "Canary with automated analysis (Argo Rollouts, Flagger, cloud deployment tools) catches problems with real traffic while limiting the blast radius.",
+      "Health signals must be meaningful: error rate, latency percentiles and business metrics (checkouts per minute), not just 'pod is running'.",
+      "Shadow (mirrored) traffic tests a new version with copies of real requests without affecting users."
+     ],
+     "code": "# Argo Rollouts canary\napiVersion: argoproj.io/v1alpha1\nkind: Rollout\nmetadata: { name: shop }\nspec:\n  strategy:\n    canary:\n      steps:\n        - setWeight: 5\n        - pause: { duration: 5m }\n        - analysis: { templates: [ { templateName: success-rate } ] }   # abort if errors rise\n        - setWeight: 25\n        - pause: { duration: 10m }\n        - setWeight: 100\n# AnalysisTemplate queries Prometheus: success rate must stay >= 99%",
+     "pitfalls": [
+      "Canaries with no automated comparison of metrics.",
+      "Blue-green with a shared database that the new version breaks.",
+      "Judging success by 'pods are running'."
+     ],
+     "quiz": [
+      {
+       "q": "Main advantage of blue-green deployment?",
+       "right": "Instant rollback by switching traffic back",
+       "wrong": [
+        "No extra capacity needed",
+        "Mixed versions during rollout",
+        "No need for tests"
+       ],
+       "why": "The old environment stays ready."
+      },
+      {
+       "q": "What limits a canary's blast radius?",
+       "right": "Only a small percentage of traffic sees the new version at first",
+       "wrong": [
+        "It runs on weekends",
+        "It skips the database",
+        "It has no logs"
+       ],
+       "why": "Problems affect few users before abort."
+      }
+     ],
+     "lang": "yaml"
+    },
+    {
+     "id": "ci-flags",
+     "title": "Feature flags: separating deploy from release",
+     "simple": "Installing a new light switch in every room but leaving it taped off. The wiring (deploy) is done; turning lights on for some rooms (release) is a separate, reversible decision.",
+     "pro": "Feature flags gate code paths at run time, so code is deployed dark and released by configuration: to internal users, a percentage, a region, or everyone, and switched off instantly without a deploy. Tools: OpenFeature (the CNCF standard API), LaunchDarkly, Unleash, Flagsmith.",
+     "inside": [
+      "Trunk-based development relies on flags to merge unfinished work safely.",
+      "Percentage rollouts hash a stable user id so each user consistently sees the same variant.",
+      "Kill switches for risky dependencies let on-call disable a feature in seconds during an incident.",
+      "Flags are technical debt: remove them after full rollout, or the code fills with dead branches.",
+      "Flag evaluation should be local and fast (cached rules), with safe defaults if the flag service is unreachable."
+     ],
+     "code": "// OpenFeature client in Java\nClient flags = OpenFeatureAPI.getInstance().getClient();\nEvaluationContext ctx = new ImmutableContext(userId, Map.of(\"country\", new Value(\"IN\")));\n\nif (flags.getBooleanValue(\"new-checkout\", false, ctx)) {   // default false if anything fails\n    return newCheckout.handle(cart);\n}\nreturn legacyCheckout.handle(cart);\n\n# rollout plan in the flag service\nnew-checkout: internal staff → 5% India → 50% → 100% → remove the flag and old code",
+     "pitfalls": [
+      "Never removing old flags.",
+      "Flags whose default turns a feature on when the flag service is down.",
+      "Using flags instead of fixing broken deployments."
+     ],
+     "quiz": [
+      {
+       "q": "What do feature flags separate?",
+       "right": "Deploying code from releasing a feature",
+       "wrong": [
+        "Testing from building",
+        "Frontend from backend",
+        "Git branches"
+       ],
+       "why": "Release becomes a configuration change."
+      },
+      {
+       "q": "Why hash a stable user id for percentage rollouts?",
+       "right": "So each user consistently sees the same variant",
+       "wrong": [
+        "To encrypt users",
+        "To save memory",
+        "It's random each time"
+       ],
+       "why": "Otherwise users flip between versions."
+      }
+     ],
+     "lang": "java"
+    },
+    {
+     "id": "ci-db-changes",
+     "title": "Releasing database changes safely",
+     "simple": "Renovating a bridge while traffic keeps flowing: build the new lane first, move traffic across, and only then close the old lane. Never close a lane cars are still using.",
+     "pro": "Schema changes ship through the same pipeline using a migration tool (Flyway, Liquibase), applied before or alongside the new code. Every migration must be compatible with both the old and new application versions during rollout (expand-and-contract), non-blocking on large tables, and paired with a tested way forward if something fails.",
+     "inside": [
+      "Order: expand (add columns/tables, backward compatible) → deploy code that uses both → backfill → contract (remove old) in a later release.",
+      "Down-migrations are rarely safe for data; prefer roll-forward fixes and backups.",
+      "Run migrations as a separate pipeline step or Kubernetes Job, not from every app instance at startup in large fleets (lock contention, long startups).",
+      "Long-running DDL must use non-locking forms (CREATE INDEX CONCURRENTLY) and lock timeouts.",
+      "Test migrations against a production-sized copy to find slow steps before release day."
+     ],
+     "code": "jobs:\n  migrate:\n    environment: production\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n      - run: |\n          docker run --rm -v \"$PWD/db/migration:/flyway/sql\" flyway/flyway:11 \\\n            -url=\"$DB_URL\" -user=\"$DB_USER\" -password=\"$DB_PASSWORD\" migrate\n        env:\n          DB_URL: ${{ secrets.DB_URL }}\n          DB_USER: ${{ secrets.DB_USER }}\n          DB_PASSWORD: ${{ secrets.DB_PASSWORD }}\n  deploy:\n    needs: migrate\n    environment: production\n    runs-on: ubuntu-latest\n    steps:\n      - run: ./deploy.sh production ${{ github.sha }}",
+     "pitfalls": [
+      "Renaming or dropping columns in the same release that stops using them.",
+      "Relying on down-migrations to undo data changes.",
+      "Untested migrations on big tables."
+     ],
+     "quiz": [
+      {
+       "q": "Why must migrations work with both the old and new app versions?",
+       "right": "Both versions run side by side during a rolling deploy",
+       "wrong": [
+        "Flyway requires it",
+        "To save disk",
+        "Databases can't change"
+       ],
+       "why": "Expand-and-contract handles it."
+      },
+      {
+       "q": "Preferred way to fix a bad migration in production?",
+       "right": "Roll forward with a new migration (and backups)",
+       "wrong": [
+        "Edit the applied migration file",
+        "Drop the database",
+        "Run down-migrations blindly"
+       ],
+       "why": "Applied migrations are history."
+      }
+     ],
+     "lang": "yaml"
+    },
+    {
+     "id": "ci-rollback",
+     "title": "Post-deploy verification and rollback",
+     "simple": "After delivering a wedding cake, the baker waits a moment to watch it stand on the table. If it starts leaning, they swap in the backup cake immediately rather than hoping.",
+     "pro": "A deployment isn't done when pods are running: run smoke tests against the live environment, watch error rates, latency and business metrics for a bake time, and roll back automatically or quickly when they degrade. Rolling back should be one command or click, rehearsed and fast.",
+     "inside": [
+      "Smoke tests hit a few critical paths (health, login, a read, a write) right after each deploy.",
+      "Automated rollback compares metrics after deploy with the baseline (Argo Rollouts analysis, CodeDeploy alarms).",
+      "Rollback = redeploy the previous artefact digest; that's only easy if artefacts are immutable and kept.",
+      "Database changes complicate rollback, which is why schema changes must stay backward compatible.",
+      "Record every deployment as an event on dashboards so spikes can be matched to releases."
+     ],
+     "code": "jobs:\n  verify:\n    needs: deploy-prod\n    runs-on: ubuntu-latest\n    steps:\n      - run: |\n          for path in /actuator/health /api/products?limit=1; do\n            curl -fsS --max-time 5 \"https://shop.example.com$path\" > /dev/null\n          done\n      - if: failure()\n        run: ./deploy.sh production ${{ needs.deploy-prod.outputs.previous-digest }}   # roll back\n\n# Kubernetes: kubectl rollout undo deploy/shop -n shop",
+     "pitfalls": [
+      "Declaring success when pods start.",
+      "Rollbacks that require a rebuild.",
+      "No deploy markers on dashboards."
+     ],
+     "quiz": [
+      {
+       "q": "What makes rollback fast and safe?",
+       "right": "Redeploying the previous immutable artefact",
+       "wrong": [
+        "Rebuilding the old commit",
+        "Editing files on the server",
+        "Restoring the database every time"
+       ],
+       "why": "Keep previous digests available."
+      },
+      {
+       "q": "What are smoke tests after a deploy for?",
+       "right": "Quickly checking critical paths work in the real environment",
+       "wrong": [
+        "Load testing",
+        "Replacing unit tests",
+        "Code formatting"
+       ],
+       "why": "Catch obvious breakage immediately."
+      }
+     ],
+     "lang": "yaml"
+    }
+   ]
+  },
+  {
+   "id": "ci-security",
+   "level": "EXPERT",
+   "title": "Secure pipelines",
+   "emoji": "🛡️",
+   "blurb": "OIDC, permissions, supply-chain attacks and pipeline as a product.",
+   "topics": [
+    {
+     "id": "ci-oidc",
+     "title": "OIDC: no long-lived cloud keys in CI",
+     "simple": "Instead of giving the courier a permanent master key to the warehouse, the warehouse checks the courier's company ID each visit and hands over a key that stops working in an hour.",
+     "pro": "GitHub Actions can request a short-lived OIDC token describing the workflow (repository, branch, environment). Cloud providers (AWS, Azure, GCP) trust GitHub's OIDC issuer and exchange that token for temporary credentials, restricted by conditions on the token's claims. No static cloud keys are stored as secrets.",
+     "inside": [
+      "The job needs permissions: id-token: write to request the token.",
+      "The cloud role's trust policy checks the sub claim, e.g. repo:acme/shop:environment:production, so only that repo and environment can assume it.",
+      "Credentials expire in about an hour by default; leaked ones are far less dangerous than static keys.",
+      "Use separate roles per environment with least-privilege permissions.",
+      "The same pattern works for registries, Vault and Kubernetes clusters that trust OIDC."
+     ],
+     "code": "permissions:\n  id-token: write          # allow requesting the OIDC token\n  contents: read\njobs:\n  deploy:\n    environment: production\n    runs-on: ubuntu-latest\n    steps:\n      - uses: aws-actions/configure-aws-credentials@v4\n        with:\n          role-to-assume: arn:aws:iam::123456789012:role/shop-deploy-prod\n          aws-region: ap-south-1\n      - run: aws sts get-caller-identity\n\n# AWS role trust policy condition (sketch)\n# \"token.actions.githubusercontent.com:sub\": \"repo:acme/shop:environment:production\"\n# \"token.actions.githubusercontent.com:aud\": \"sts.amazonaws.com\"",
+     "pitfalls": [
+      "AWS access keys stored as repository secrets.",
+      "Trust policies that accept any repository or branch.",
+      "One all-powerful deploy role for every environment."
+     ],
+     "quiz": [
+      {
+       "q": "What does OIDC federation replace in CI?",
+       "right": "Long-lived cloud access keys stored as secrets",
+       "wrong": [
+        "Unit tests",
+        "Docker images",
+        "Git branches"
+       ],
+       "why": "Credentials become short-lived and scoped."
+      },
+      {
+       "q": "Which token claim usually restricts who may assume the role?",
+       "right": "sub (repository, branch or environment)",
+       "wrong": [
+        "exp only",
+        "The runner's IP",
+        "The commit message"
+       ],
+       "why": "Scope it to the exact repo and environment."
+      }
+     ],
+     "lang": "yaml"
+    },
+    {
+     "id": "ci-hardening",
+     "title": "Hardening workflows against supply-chain attacks",
+     "simple": "A factory where delivery drivers from outside can drop off parts but must never get the keys to the production line, and every supplier's parts are checked against the exact batch you approved.",
+     "pro": "Pipelines are high-value targets: they hold credentials and produce what runs in production. Harden them: least-privilege GITHUB_TOKEN permissions, pin actions to commit SHAs, never run untrusted pull-request code with secrets (pull_request_target pitfalls), avoid script injection from untrusted inputs, review workflow changes like code, and restrict self-hosted runners.",
+     "inside": [
+      "Set permissions: contents: read at the top and grant more per job only where needed.",
+      "Tags of third-party actions can be moved by a compromised maintainer (as in the 2025 tj-actions/changed-files incident); full SHAs can't.",
+      "${{ github.event.pull_request.title }} inside run: is interpolated into the shell before execution: an attacker-controlled title can inject commands. Pass it via env: instead.",
+      "pull_request from forks runs without secrets; pull_request_target runs with secrets in the base context, so never check out and run the fork's code there.",
+      "Self-hosted runners on public repositories can be abused by any PR; use ephemeral runners and restrict them to private repos."
+     ],
+     "code": "permissions:\n  contents: read                         # default for every job\n\njobs:\n  check:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@<full-40-character-commit-sha>   # v4.x, pinned by SHA (Dependabot can bump it)\n      - name: Greet PR (safe)\n        env:\n          TITLE: ${{ github.event.pull_request.title }}   # passed as data, not code\n        run: echo \"Checking: $TITLE\"\n      # unsafe: run: echo \"${{ github.event.pull_request.title }}\"\n\n# .github/CODEOWNERS\n/.github/workflows/  @acme/platform-team",
+     "pitfalls": [
+      "Default write-all token permissions.",
+      "Third-party actions pinned to moving tags.",
+      "Interpolating untrusted input directly into run: scripts."
+     ],
+     "quiz": [
+      {
+       "q": "Why pin actions to a full commit SHA?",
+       "right": "Tags can be moved to malicious code; a SHA can't",
+       "wrong": [
+        "It's faster",
+        "GitHub requires it",
+        "It saves minutes"
+       ],
+       "why": "Immutability defends against compromised maintainers."
+      },
+      {
+       "q": "Safe way to use a PR title in a script?",
+       "right": "Pass it through an environment variable",
+       "wrong": [
+        "Interpolate ${{ }} directly in run:",
+        "Base64 it in the YAML",
+        "It's always safe"
+       ],
+       "why": "Expressions in run: are expanded into the script text."
+      }
+     ],
+     "lang": "yaml"
+    },
+    {
+     "id": "ci-platform",
+     "title": "Pipelines as a product: reusable workflows and metrics",
+     "simple": "A company kitchen where every team cooks with the same well-maintained appliances and recipes, rather than each team bringing its own camping stove. Improving the oven improves every team's meals at once.",
+     "pro": "At scale, platform teams provide reusable workflows, composite actions and templates so every service gets the same build, test, scan, sign and deploy steps. They measure pipeline health (duration, failure rate, flakiness, queue time) and DORA metrics, and treat CI/CD as an internal product with users and a roadmap.",
+     "inside": [
+      "Reusable workflows (workflow_call) let one central definition be used by hundreds of repositories with inputs and secrets.",
+      "Composite actions bundle several steps into one versioned action.",
+      "Required workflows / rulesets can enforce security scans on every repository in an organisation.",
+      "Track p50/p95 pipeline duration and the top flaky tests; small improvements multiply across every developer.",
+      "Golden paths reduce cognitive load: a new service gets a working pipeline on day one."
+     ],
+     "code": "# org/.github/.github/workflows/java-service.yml  (central, reusable)\non:\n  workflow_call:\n    inputs:\n      java-version: { type: string, default: \"21\" }\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n      - uses: actions/setup-java@v4\n        with: { distribution: temurin, java-version: \"${{ inputs.java-version }}\", cache: maven }\n      - run: ./mvnw -B verify\n\n# a service repo's whole pipeline\njobs:\n  ci:\n    uses: acme/.github/.github/workflows/java-service.yml@v3\n    with: { java-version: \"25\" }",
+     "pitfalls": [
+      "Every repository copy-pasting a slightly different pipeline.",
+      "Nobody owning CI health.",
+      "Central templates changed without versioning."
+     ],
+     "quiz": [
+      {
+       "q": "What does a reusable workflow (workflow_call) enable?",
+       "right": "Many repositories sharing one central pipeline definition",
+       "wrong": [
+        "Running jobs faster",
+        "Free runners",
+        "Skipping tests"
+       ],
+       "why": "Fix it once, improve everywhere."
+      },
+      {
+       "q": "Which pipeline metric most directly affects developer feedback?",
+       "right": "Pipeline duration (p50/p95)",
+       "wrong": [
+        "Number of YAML lines",
+        "Runner OS",
+        "Repository size"
+       ],
+       "why": "Fast feedback keeps changes small."
+      }
+     ],
+     "lang": "yaml"
+    }
+   ]
+  }
+ ]
+}

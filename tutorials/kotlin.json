@@ -1,0 +1,715 @@
+{
+ "format": 1,
+ "version": 1,
+ "chapters": [
+  {
+   "id": "kt-basics",
+   "level": "BEGINNER",
+   "title": "Kotlin basics",
+   "emoji": "🟣",
+   "blurb": "Why Kotlin, values and types, null safety and functions.",
+   "topics": [
+    {
+     "id": "kt-why",
+     "title": "Why Kotlin, and how it runs",
+     "simple": "Kotlin is like Java with the paperwork done for you: the same factory (the JVM) and the same parts (Java libraries), but shorter forms to fill in and fewer ways to trip over a null.",
+     "pro": "Kotlin is a statically typed language from JetBrains that compiles to JVM bytecode (and also to JavaScript, WebAssembly and native code). It is fully interoperable with Java, is Google's preferred language for Android, and is supported first-class by Spring. Kotlin 2.0 introduced the new K2 compiler.",
+     "inside": [
+      "kotlinc (or the Gradle/Maven plugin) compiles .kt files to ordinary .class files; the JVM can't tell they didn't come from Java.",
+      "The Kotlin standard library (kotlin-stdlib) is a small jar your app ships with; it adds collection helpers, ranges, Result and more on top of the JDK.",
+      "Top-level functions compile to static methods on a generated class named after the file, for example StringsKt for Strings.kt.",
+      "Java and Kotlin can live in the same module and call each other both ways; that's how most teams migrate one file at a time.",
+      "Kotlin targets a JVM bytecode level you choose (jvmTarget, for example 17 or 21), so you still pick the Java version you run on."
+     ],
+     "code": "// Hello.kt\nfun main() {\n    val name = \"Asha\"\n    println(\"Hello, $name!\")      // string template\n}\n\n// build.gradle.kts\nplugins {\n    kotlin(\"jvm\") version \"2.1.21\"\n}\nkotlin { jvmToolchain(21) }",
+     "pitfalls": [
+      "Expecting Kotlin to be slower than Java: it compiles to the same bytecode.",
+      "Converting a whole codebase at once instead of file by file.",
+      "Forgetting the stdlib is a runtime dependency."
+     ],
+     "quiz": [
+      {
+       "q": "What does Kotlin on the server compile to?",
+       "right": "Ordinary JVM bytecode",
+       "wrong": [
+        "JavaScript only",
+        "A separate Kotlin VM",
+        "Native code only"
+       ],
+       "why": "That's why it works with every Java library and tool."
+      },
+      {
+       "q": "A top-level function in Utils.kt becomes…",
+       "right": "A static method on a class named UtilsKt",
+       "wrong": [
+        "A method on Object",
+        "A lambda",
+        "It can't be called from Java"
+       ],
+       "why": "Java can call UtilsKt.myFunction()."
+      }
+     ],
+     "lang": "kotlin"
+    },
+    {
+     "id": "kt-values",
+     "title": "val, var, types and type inference",
+     "simple": "val is a name written in pen, var is one written in pencil. Kotlin can usually read what kind of thing you're naming, so you rarely have to label it yourself.",
+     "pro": "val declares a read-only reference and var a mutable one. Types are inferred from the initialiser but can be written explicitly. Everything is an object at the language level (Int, Double, Boolean), yet the compiler uses JVM primitives wherever it can.",
+     "inside": [
+      "val means the reference can't be reassigned; the object it points to may still be mutable (a val holding a MutableList can be changed).",
+      "Int, Long and Boolean compile to int, long and boolean unless they're nullable (Int?) or used as a generic type argument, in which case they're boxed.",
+      "There are no implicit widening conversions: an Int isn't silently an Long. You call toLong(), which removes a whole class of subtle Java bugs.",
+      "String templates ($name, ${order.total}) compile to StringBuilder or invokedynamic string concatenation, like Java's + operator.",
+      "if, when and try are expressions in Kotlin: they return a value, which is why there's no ternary operator."
+     ],
+     "code": "val price = 499            // Int, inferred\nvar qty = 2                // can change\nqty += 1\nval total: Long = price.toLong() * qty   // explicit conversion\n\nval label = if (total > 1000) \"big order\" else \"small order\"   // if is an expression\nprintln(\"$qty items, total ${total / 100.0}: $label\")\n\nval names = mutableListOf(\"a\")   // val reference, mutable list\nnames += \"b\"                     // allowed",
+     "pitfalls": [
+      "Using var by default; prefer val and switch only when you must.",
+      "Assuming val makes the object immutable.",
+      "Comparing a Long and an Int and being surprised it doesn't compile."
+     ],
+     "quiz": [
+      {
+       "q": "What does val guarantee?",
+       "right": "The reference can't be reassigned",
+       "wrong": [
+        "The object is deeply immutable",
+        "It's a compile-time constant",
+        "It's stored on the stack"
+       ],
+       "why": "The object it points to can still change if it's mutable."
+      },
+      {
+       "q": "Why doesn't Kotlin need the ?: ternary like Java's a ? b : c?",
+       "right": "if is an expression that returns a value",
+       "wrong": [
+        "It has no conditionals",
+        "It uses when only",
+        "Ternaries are deprecated in Java"
+       ],
+       "why": "val x = if (cond) a else b."
+      }
+     ],
+     "lang": "kotlin"
+    },
+    {
+     "id": "kt-null",
+     "title": "Null safety",
+     "simple": "Every box in Kotlin is labelled either 'always has something' or 'might be empty'. You can't reach into a might-be-empty box without first checking, so the classic NullPointerException mostly disappears.",
+     "pro": "Types are non-null by default; String? is a separate, nullable type. The compiler forces you to handle null with safe calls (?.), the Elvis operator (?:), smart casts after a null check, or an explicit !! assertion.",
+     "inside": [
+      "Nullability is checked at compile time; at run time String and String? are both java.lang.String, so there's no extra cost.",
+      "After if (x != null) the compiler smart-casts x to the non-null type inside that block, as long as x can't change in between (a local val, for example).",
+      "a?.b?.c returns null as soon as any link is null; a ?: default supplies a fallback; a!! throws NullPointerException if a is null.",
+      "Values coming from Java are 'platform types' (String!): Kotlin can't know, so it trusts you. Annotate Java code (@Nullable, JSpecify) to get real checks.",
+      "lateinit var lets a non-null property be set after construction (for dependency injection or test setup); reading it early throws UninitializedPropertyAccessException."
+     ],
+     "code": "fun greeting(user: User?): String {\n    val name = user?.profile?.displayName ?: \"guest\"   // safe calls + Elvis\n    return \"Hi, $name\"\n}\n\nfun shipTo(order: Order) {\n    val address = order.address ?: throw IllegalStateException(\"no address\")\n    print(address.city)                 // smart cast: address is non-null here\n}\n\nval len = maybe!!.length              // only if you're truly sure; throws on null",
+     "pitfalls": [
+      "Sprinkling !! to silence the compiler.",
+      "Trusting platform types from unannotated Java code.",
+      "Making everything nullable 'just in case'."
+     ],
+     "quiz": [
+      {
+       "q": "What does a ?: b return when a is null?",
+       "right": "b",
+       "wrong": [
+        "null",
+        "It throws",
+        "a"
+       ],
+       "why": "The Elvis operator supplies a fallback."
+      },
+      {
+       "q": "What happens at run time with x!! when x is null?",
+       "right": "A NullPointerException is thrown",
+       "wrong": [
+        "It returns null",
+        "It returns a default",
+        "It won't compile"
+       ],
+       "why": "!! is an explicit 'I'm sure this isn't null' that crashes if you're wrong."
+      }
+     ],
+     "lang": "kotlin"
+    },
+    {
+     "id": "kt-functions",
+     "title": "Functions, default arguments and extensions",
+     "simple": "Default and named arguments are like a coffee order with the usual settings pre-filled: you only say what's different ('oat milk'), not every option every time.",
+     "pro": "Functions can have default parameter values and be called with named arguments, which replaces most overloading and builder classes. Single-expression functions use =. Extension functions add methods to existing types without changing them.",
+     "inside": [
+      "Default arguments compile to one method plus a synthetic $default bridge; add @JvmOverloads if Java callers need real overloads.",
+      "An extension function is compiled to a static method that takes the receiver as its first parameter, so it can't access private members and isn't polymorphic.",
+      "Extensions are resolved statically by the declared type, not the run-time type: if a variable is declared as Shape, Shape's extension is called even for a Circle.",
+      "Local functions (functions inside functions) can use the outer function's variables and keep helpers out of the class's API.",
+      "Infix functions (a to b) and operator overloading (operator fun plus) are just functions with special call syntax."
+     ],
+     "code": "fun price(amount: Long, currency: String = \"INR\", taxRate: Double = 0.18) =\n    \"${amount * (1 + taxRate)} $currency\"\n\nprice(100)                          // \"118.0 INR\"\nprice(100, taxRate = 0.05)          // named argument skips currency\n\n// extension function on String\nfun String.initials(): String = split(\" \").mapNotNull { it.firstOrNull() }.joinToString(\"\")\n\"Asha Rao\".initials()              // \"AR\"",
+     "pitfalls": [
+      "Expecting an extension to override a member function with the same name (the member always wins).",
+      "Overusing extensions for code that belongs in the class.",
+      "Forgetting Java can't use default arguments without @JvmOverloads."
+     ],
+     "quiz": [
+      {
+       "q": "How is an extension function compiled?",
+       "right": "As a static method taking the receiver as its first parameter",
+       "wrong": [
+        "As a new method inside the class",
+        "As a subclass",
+        "By modifying the bytecode of the class"
+       ],
+       "why": "So it can't see private members."
+      },
+      {
+       "q": "Which call uses the default currency but a custom tax rate?",
+       "right": "price(100, taxRate = 0.05)",
+       "wrong": [
+        "price(100, 0.05)",
+        "price(taxRate = 0.05)",
+        "price(100, , 0.05)"
+       ],
+       "why": "Named arguments let you skip defaults."
+      }
+     ],
+     "lang": "kotlin"
+    }
+   ]
+  },
+  {
+   "id": "kt-everyday",
+   "level": "INTERMEDIATE",
+   "title": "Everyday Kotlin",
+   "emoji": "🧰",
+   "blurb": "Classes, collections, lambdas, when and working with Java.",
+   "topics": [
+    {
+     "id": "kt-classes",
+     "title": "Data classes, sealed classes and objects",
+     "simple": "A data class is a labelled envelope: two envelopes with the same contents count as equal, and you can copy one and change a single line. A sealed class is a menu with a fixed list of dishes, so the kitchen knows every possible order.",
+     "pro": "data class generates equals, hashCode, toString, componentN and copy from the primary constructor. sealed class/interface restricts subclasses to the same package and module, which makes when expressions exhaustive. object declares a singleton; companion object holds class-level members.",
+     "inside": [
+      "Only properties in the primary constructor take part in the generated equals and hashCode.",
+      "copy(field = x) makes a shallow copy; nested mutable objects are shared between the original and the copy.",
+      "Classes are final by default; you mark them open to allow subclassing. That's why Spring needs the kotlin-spring (all-open) plugin for proxies.",
+      "An object is initialised lazily and thread-safely the first time it's used, like Java's holder-class singleton pattern.",
+      "Sealed hierarchies are ideal for results and states (Success, Failure, Loading) because the compiler checks every case is handled."
+     ],
+     "code": "data class Money(val amount: Long, val currency: String)\n\nval a = Money(500, \"INR\")\nval b = a.copy(amount = 700)\nprintln(a == Money(500, \"INR\"))   // true: structural equality\n\nsealed interface PaymentResult {\n    data class Paid(val id: String) : PaymentResult\n    data class Declined(val reason: String) : PaymentResult\n    data object Pending : PaymentResult\n}\n\nobject Ids { fun next() = java.util.UUID.randomUUID().toString() }",
+     "pitfalls": [
+      "Using a data class as a JPA entity (generated equals and hashCode clash with lazy loading).",
+      "Putting mutable lists in data classes and sharing them via copy.",
+      "Forgetting classes are final when a framework needs to subclass them."
+     ],
+     "quiz": [
+      {
+       "q": "Which properties take part in a data class's equals?",
+       "right": "Those declared in the primary constructor",
+       "wrong": [
+        "All properties",
+        "Only val properties in the body",
+        "None; it uses identity"
+       ],
+       "why": "Properties in the class body are ignored."
+      },
+      {
+       "q": "Why use a sealed interface for PaymentResult?",
+       "right": "when over it can be checked as exhaustive by the compiler",
+       "wrong": [
+        "It's faster",
+        "It allows any subclass anywhere",
+        "It makes the classes mutable"
+       ],
+       "why": "Add a new case and every unhandled when fails to compile."
+      }
+     ],
+     "lang": "kotlin"
+    },
+    {
+     "id": "kt-collections",
+     "title": "Collections and sequences",
+     "simple": "List is a printed menu you can read but not edit; MutableList is a whiteboard. map and filter are kitchen stations each plate passes through; a Sequence sends one plate through all stations before starting the next.",
+     "pro": "Kotlin separates read-only interfaces (List, Set, Map) from mutable ones (MutableList…), all backed by the JDK collections. A rich set of operations (map, filter, groupBy, associateBy, partition, windowed) work eagerly on collections and lazily on Sequences.",
+     "inside": [
+      "listOf returns a read-only view, not a deeply immutable list; code holding a MutableList reference to the same object can still change it.",
+      "Each eager operation on a collection creates a new intermediate list; chaining five of them over a million items allocates five lists.",
+      "asSequence() makes the chain lazy: elements flow one at a time and stop early with take or first, like Java streams but simpler and single-use-free.",
+      "groupBy, associateBy and partition replace most hand-written loops that build maps.",
+      "Map access map[key] returns a nullable value; getValue(key) throws if it's missing, which is clearer when absence is a bug."
+     ],
+     "code": "data class Order(val id: Int, val city: String, val total: Long)\n\nval orders = listOf(Order(1, \"Pune\", 900), Order(2, \"Delhi\", 150), Order(3, \"Pune\", 400))\n\nval byCity: Map<String, List<Order>> = orders.groupBy { it.city }\nval (big, small) = orders.partition { it.total >= 500 }\nval revenue = orders.sumOf { it.total }\n\nval firstBigPune = orders.asSequence()\n    .filter { it.city == \"Pune\" }\n    .map { it.total }\n    .firstOrNull { it > 500 }        // stops at the first match",
+     "pitfalls": [
+      "Using sequences for tiny lists (overhead without benefit).",
+      "Treating a read-only List as thread-safe.",
+      "Writing manual loops where groupBy or associateBy says it in one line."
+     ],
+     "quiz": [
+      {
+       "q": "What does asSequence() change?",
+       "right": "Operations run lazily, element by element",
+       "wrong": [
+        "Operations run in parallel",
+        "The list becomes immutable",
+        "Nothing"
+       ],
+       "why": "It avoids intermediate lists and can stop early."
+      },
+      {
+       "q": "Is a List from listOf() deeply immutable?",
+       "right": "No, it's a read-only view",
+       "wrong": [
+        "Yes, always",
+        "Only for strings",
+        "Only on Android"
+       ],
+       "why": "Its elements can be mutable, and another reference might be a MutableList."
+      }
+     ],
+     "lang": "kotlin"
+    },
+    {
+     "id": "kt-lambdas",
+     "title": "Lambdas, higher-order functions and scope functions",
+     "simple": "A higher-order function is a machine with a slot for a custom part: you pass in a small piece of behaviour (a lambda) and the machine runs it at the right moment.",
+     "pro": "Functions are values: they can be passed, returned and stored. Lambdas have a concise syntax with it for single parameters. inline functions copy the lambda body into the call site, removing allocation. Scope functions (let, run, apply, also, with) run a block with an object as receiver or argument.",
+     "inside": [
+      "A non-inline lambda that captures variables becomes an object allocated at the call; inline functions avoid that and allow return from the outer function.",
+      "If the last parameter is a function, the lambda can go outside the parentheses: list.filter { it > 0 }.",
+      "apply returns the object and uses this (good for configuring); also returns the object and uses it (good for side effects like logging); let returns the lambda's result (good with ?.let).",
+      "Function types like (Order) -> Boolean are interfaces under the hood (Function1), and Kotlin lambdas can be passed where Java expects a functional interface (SAM conversion).",
+      "reified type parameters only work in inline functions, because the actual type is known at each inlined call site."
+     ],
+     "code": "inline fun <T> measure(label: String, block: () -> T): T {\n    val start = System.nanoTime()\n    return block().also { println(\"$label took ${(System.nanoTime() - start) / 1_000_000} ms\") }\n}\n\nval user = measure(\"load user\") { repo.find(42) }\n\nval request = HttpRequest.newBuilder().apply {\n    uri(java.net.URI(\"https://api.example.com/orders\"))\n    header(\"Accept\", \"application/json\")\n}.build()\n\nuser?.let { sendWelcome(it.email) }   // runs only when user isn't null",
+     "pitfalls": [
+      "Nesting several scope functions until nobody knows what this or it means.",
+      "Using let everywhere instead of a simple if.",
+      "Making large functions inline (code size grows at every call)."
+     ],
+     "quiz": [
+      {
+       "q": "Which scope function returns the object itself and uses 'this'?",
+       "right": "apply",
+       "wrong": [
+        "let",
+        "run",
+        "also"
+       ],
+       "why": "apply is for configuring an object; also is the 'it' version."
+      },
+      {
+       "q": "What does inline remove?",
+       "right": "The allocation of a lambda object at the call site",
+       "wrong": [
+        "Type checking",
+        "The need for a return type",
+        "Garbage collection"
+       ],
+       "why": "The body is copied in, so no Function object is created."
+      }
+     ],
+     "lang": "kotlin"
+    },
+    {
+     "id": "kt-when",
+     "title": "when, smart casts and destructuring",
+     "simple": "when is a sorting desk: each parcel goes to the first slot it fits. Once a parcel is in the 'fragile' slot, the clerk already knows it's fragile and doesn't check again.",
+     "pro": "when replaces switch and long if-else chains; branches can match values, ranges, types (is) or arbitrary conditions. After an is check the compiler smart-casts the value. Destructuring declarations unpack data classes, pairs and map entries.",
+     "inside": [
+      "When used as an expression over a sealed type or enum, when must be exhaustive, so adding a new subtype breaks the build where it's not handled.",
+      "Smart casts only work when the compiler can prove the value hasn't changed: local vals and vars not captured in a lambda, not open or custom-getter properties.",
+      "when without an argument is a cleaner if-else-if chain: each branch is any Boolean expression.",
+      "Destructuring calls component1(), component2()…; data classes generate them in constructor order, so reordering properties silently changes the meaning.",
+      "when over strings or enums compiles to a tableswitch or hashCode switch, like Java's switch."
+     ],
+     "code": "fun describe(result: PaymentResult): String = when (result) {   // exhaustive over a sealed type\n    is PaymentResult.Paid -> \"Paid: ${result.id}\"                // smart cast to Paid\n    is PaymentResult.Declined -> \"Declined: ${result.reason}\"\n    PaymentResult.Pending -> \"Waiting for the bank\"\n}\n\nfun shipping(weightKg: Double) = when {\n    weightKg <= 0.5 -> 40\n    weightKg in 0.5..5.0 -> 90\n    else -> 200\n}\n\nfor ((city, list) in orders.groupBy { it.city }) println(\"$city: ${list.size}\")",
+     "pitfalls": [
+      "Adding an else branch to a when over a sealed type (it hides new cases).",
+      "Destructuring data classes with many fields, where order mistakes are easy.",
+      "Expecting smart casts on mutable class properties."
+     ],
+     "quiz": [
+      {
+       "q": "Why avoid else in a when over a sealed type?",
+       "right": "It stops the compiler from flagging new, unhandled subtypes",
+       "wrong": [
+        "else is slower",
+        "else isn't allowed",
+        "It changes the return type"
+       ],
+       "why": "Without else, a new subtype breaks the build where it matters."
+      },
+      {
+       "q": "Destructuring a data class uses…",
+       "right": "component1(), component2()… in constructor order",
+       "wrong": [
+        "Property names",
+        "Reflection",
+        "equals()"
+       ],
+       "why": "So reordering constructor parameters changes what you get."
+      }
+     ],
+     "lang": "kotlin"
+    },
+    {
+     "id": "kt-java-interop",
+     "title": "Working with Java code",
+     "simple": "Kotlin and Java are neighbours who share a fence with a gate in it: each can walk into the other's garden, but a few house rules differ, and a couple of signs at the gate keep things smooth.",
+     "pro": "Kotlin calls Java directly (getters become properties, SAM interfaces take lambdas) and Java calls Kotlin through generated bytecode. Annotations such as @JvmStatic, @JvmOverloads, @JvmField and @JvmName shape what Java sees; nullability annotations shape what Kotlin sees.",
+     "inside": [
+      "Java getters and setters appear as Kotlin properties: user.getName() is user.name.",
+      "Kotlin has no checked exceptions; add @Throws(IOException::class) if Java callers need to catch them.",
+      "Companion object members are instance methods on a Companion object unless marked @JvmStatic.",
+      "Kotlin's List maps to java.util.List; passing a read-only Kotlin list to Java code lets Java mutate it if the underlying object is mutable.",
+      "Annotating Java APIs with JSpecify or JetBrains nullability annotations turns platform types into real nullable or non-null types for Kotlin callers."
+     ],
+     "code": "// Java\npublic class LegacyPricing {\n    public static long withTax(long amount) { return amount * 118 / 100; }\n    public @Nullable String promoCode() { return null; }\n}\n\n// Kotlin\nval total = LegacyPricing.withTax(100)\nval code: String? = LegacyPricing().promoCode()   // nullable thanks to @Nullable\n\nclass Tax {\n    companion object {\n        @JvmStatic fun rate() = 0.18          // Java: Tax.rate()\n    }\n}",
+     "pitfalls": [
+      "Ignoring platform types and getting NPEs at the boundary.",
+      "Forgetting @JvmStatic, so Java callers write Tax.Companion.rate().",
+      "Assuming Java will respect Kotlin's read-only collections."
+     ],
+     "quiz": [
+      {
+       "q": "How does Java call a companion function marked @JvmStatic?",
+       "right": "As a normal static method: Tax.rate()",
+       "wrong": [
+        "Tax.Companion.rate() only",
+        "It can't",
+        "Through reflection"
+       ],
+       "why": "Without @JvmStatic it needs Tax.Companion.rate()."
+      },
+      {
+       "q": "What are platform types?",
+       "right": "Java values whose nullability Kotlin doesn't know",
+       "wrong": [
+        "Types for Android only",
+        "Primitive types",
+        "Types from the Kotlin stdlib"
+       ],
+       "why": "Kotlin trusts you with them, so annotate Java code where you can."
+      }
+     ],
+     "lang": "kotlin"
+    }
+   ]
+  },
+  {
+   "id": "kt-async",
+   "level": "ADVANCED",
+   "title": "Coroutines and the type system",
+   "emoji": "🧵",
+   "blurb": "Suspending functions, structured concurrency, Flow and generics.",
+   "topics": [
+    {
+     "id": "kt-coroutines",
+     "title": "Coroutines and suspend functions",
+     "simple": "A coroutine is a cook who, while the oven is on, doesn't stand and stare at it: they note where they were, go chop vegetables, and come back when the timer rings. One cook keeps many dishes going.",
+     "pro": "A suspend function can pause without blocking its thread, letting the thread run other coroutines meanwhile. Coroutines are launched with builders (launch, async) in a CoroutineScope and run on dispatchers (Default, IO, Main). Thousands of coroutines can share a handful of threads.",
+     "inside": [
+      "The compiler turns each suspend function into a state machine: local variables are saved in a continuation object, and each suspension point is a numbered state.",
+      "A suspend function gets an extra hidden Continuation parameter; when it suspends it returns a special COROUTINE_SUSPENDED marker and later resumes via the continuation.",
+      "Dispatchers.IO is for blocking calls (JDBC, files); Dispatchers.Default is for CPU work and has as many threads as cores.",
+      "Calling a blocking function inside a coroutine on Default blocks that thread for everyone; wrap it in withContext(Dispatchers.IO).",
+      "Java 21 virtual threads solve a similar problem in the JVM itself; coroutines add structured concurrency, cancellation and Flow on top, and run on any JVM version."
+     ],
+     "code": "suspend fun loadProfile(id: Long): Profile = coroutineScope {\n    val user = async { userApi.get(id) }          // both calls run at the same time\n    val orders = async { orderApi.recent(id) }\n    Profile(user.await(), orders.await())\n}\n\nsuspend fun readReport(path: String): String =\n    withContext(Dispatchers.IO) { java.io.File(path).readText() }   // blocking work off the main pool\n\nfun main() = runBlocking { println(loadProfile(42)) }",
+     "pitfalls": [
+      "Calling blocking code on Dispatchers.Default.",
+      "Using runBlocking inside request handlers.",
+      "Thinking suspend makes code run in the background by itself (it doesn't switch threads on its own)."
+     ],
+     "quiz": [
+      {
+       "q": "What does the compiler turn a suspend function into?",
+       "right": "A state machine with a continuation",
+       "wrong": [
+        "A new thread",
+        "A Java Future",
+        "A blocking call"
+       ],
+       "why": "That's how it can pause and resume without holding a thread."
+      },
+      {
+       "q": "Where should a blocking JDBC call run inside a coroutine?",
+       "right": "withContext(Dispatchers.IO)",
+       "wrong": [
+        "Dispatchers.Default",
+        "Dispatchers.Main",
+        "Directly anywhere"
+       ],
+       "why": "IO has many threads meant for blocking work."
+      }
+     ],
+     "picture": "suspend fun → state machine\n  state 0: call userApi.get ── suspends ──▶ thread free\n  state 1: resumed with user ─▶ call orderApi ── suspends\n  state 2: resumed ─▶ return Profile",
+     "lang": "kotlin"
+    },
+    {
+     "id": "kt-structured",
+     "title": "Structured concurrency and cancellation",
+     "simple": "Structured concurrency is a family trip rule: nobody leaves the car park until everyone who came is back in the car, and if the trip is cancelled, everyone is called back.",
+     "pro": "Every coroutine belongs to a scope, and a parent waits for all its children. If a child fails, the parent and siblings are cancelled (unless you use a SupervisorJob). Cancellation is cooperative: suspend points check for it and throw CancellationException.",
+     "inside": [
+      "A Job forms a tree: cancelling a parent cancels every child; a failed child cancels its parent, which cancels the other children.",
+      "coroutineScope { } waits for all children and rethrows the first failure; supervisorScope { } lets children fail independently.",
+      "Cancellation is cooperative: a tight CPU loop that never suspends must check isActive or call ensureActive() to stop.",
+      "CancellationException is special: don't swallow it in catch (Exception) blocks, or cancellation silently stops working.",
+      "GlobalScope launches coroutines with no parent, so nothing waits for them or cancels them: a common source of leaks."
+     ],
+     "code": "suspend fun importAll(files: List<String>) = coroutineScope {\n    files.forEach { f -> launch { importFile(f) } }   // all must finish; one failure cancels the rest\n}\n\nsuspend fun notifyAll(users: List<User>) = supervisorScope {\n    users.forEach { u -> launch { runCatching { push(u) } } }   // one failure doesn't stop the others\n}\n\nsuspend fun crunch(data: IntArray) {\n    for (i in data.indices) {\n        ensureActive()                 // lets cancellation stop a CPU loop\n        heavyStep(data[i])\n    }\n}",
+     "pitfalls": [
+      "Using GlobalScope.launch.",
+      "catch (e: Exception) that swallows CancellationException.",
+      "Expecting a CPU-bound loop to stop on cancel without checking."
+     ],
+     "quiz": [
+      {
+       "q": "In coroutineScope, one child throws. What happens to its siblings?",
+       "right": "They're cancelled",
+       "wrong": [
+        "They keep running",
+        "They restart",
+        "They become orphaned"
+       ],
+       "why": "Use supervisorScope when children should be independent."
+      },
+      {
+       "q": "Why must you not swallow CancellationException?",
+       "right": "Cancellation relies on it propagating",
+       "wrong": [
+        "It's an Error",
+        "It can't be caught",
+        "It leaks memory"
+       ],
+       "why": "Rethrow it, or catch narrower exception types."
+      }
+     ],
+     "lang": "kotlin"
+    },
+    {
+     "id": "kt-flow",
+     "title": "Flow: streams of values over time",
+     "simple": "A suspend function is a single parcel delivered later; a Flow is a conveyor belt that brings parcels one at a time, only starts when someone stands at the end to receive them, and stops when they walk away.",
+     "pro": "Flow<T> is a cold asynchronous stream: the producer code runs only when collected, and each collector gets its own run. Operators (map, filter, debounce, flatMapLatest) transform it. StateFlow and SharedFlow are hot flows used for state and events.",
+     "inside": [
+      "A cold flow runs its builder block again for every collect call; two collectors mean two database queries unless you share it.",
+      "Backpressure is natural: emit() suspends until the collector is ready, so a fast producer can't flood a slow consumer.",
+      "flowOn(Dispatchers.IO) changes the dispatcher for the upstream part only; the collector stays in its own context.",
+      "StateFlow always has a current value and only emits distinct changes; SharedFlow can replay and broadcast events to many collectors.",
+      "Spring WebFlux and Spring Data accept and return Flow, bridging to Reactor's Flux under the hood."
+     ],
+     "code": "fun priceUpdates(symbol: String): Flow<Double> = flow {\n    while (true) {\n        emit(api.price(symbol))       // suspends until the collector is ready\n        delay(1_000)\n    }\n}.flowOn(Dispatchers.IO)\n\nsuspend fun watch() {\n    priceUpdates(\"INFY\")\n        .map { it * 1.18 }\n        .distinctUntilChanged()\n        .take(10)\n        .collect { println(\"price: $it\") }\n}",
+     "pitfalls": [
+      "Collecting the same cold flow twice and doubling the work.",
+      "Calling withContext inside a flow builder (use flowOn).",
+      "Using a Flow when a single suspend function is enough."
+     ],
+     "quiz": [
+      {
+       "q": "When does the code inside flow { } run?",
+       "right": "When something collects it, once per collector",
+       "wrong": [
+        "Immediately on creation",
+        "Once, then cached",
+        "On a background thread at startup"
+       ],
+       "why": "Flows are cold."
+      },
+      {
+       "q": "What does flowOn(Dispatchers.IO) affect?",
+       "right": "The upstream part of the flow",
+       "wrong": [
+        "The collector",
+        "Every flow in the app",
+        "Nothing at run time"
+       ],
+       "why": "The collector keeps its own context."
+      }
+     ],
+     "lang": "kotlin"
+    },
+    {
+     "id": "kt-generics",
+     "title": "Generics, variance and reified types",
+     "simple": "A box of apples can be handed to someone who asked for 'a box of fruit' to eat from, but not to someone who'll put bananas into it. out and in write that rule down so the compiler can enforce it.",
+     "pro": "Kotlin generics are like Java's but use declaration-site variance: out T (producer, covariant) and in T (consumer, contravariant) replace Java's ? extends and ? super. Type erasure still applies, except in inline functions with reified type parameters.",
+     "inside": [
+      "List<out E> is covariant, so a List<Apple> is a List<Fruit>; MutableList<E> is invariant because it both reads and writes.",
+      "Use-site variance (Array<out Any>) exists for types you don't control, mirroring Java wildcards.",
+      "Generic types are erased at run time: you can't check is List<String>, only is List<*>.",
+      "inline fun <reified T> lets the function use T::class and is T, because the real type is pasted in at every call site.",
+      "Kotlin's Nothing type is a subtype of everything; that's why emptyList() fits any List<T> and throw works in any expression."
+     ],
+     "code": "interface Source<out T> { fun next(): T }          // only produces T\ninterface Sink<in T> { fun put(item: T) }          // only consumes T\n\nfun copy(from: Source<Fruit>, to: Sink<Fruit>) { to.put(from.next()) }\nval apples: Source<Apple> = appleSource\ncopy(apples, fruitBasket)                          // OK thanks to out\n\ninline fun <reified T> Json.read(text: String): T = decodeFromString(serializer<T>(), text)\nval order = json.read<Order>(body)                 // T is known at run time",
+     "pitfalls": [
+      "Trying to check is List<String> at run time.",
+      "Making a type parameter out when the class also accepts it as input.",
+      "Using reflection to get a type that reified would give for free."
+     ],
+     "quiz": [
+      {
+       "q": "What does out T mean on a type parameter?",
+       "right": "The type only produces T, so it's covariant",
+       "wrong": [
+        "It only consumes T",
+        "T can be null",
+        "T is optional"
+       ],
+       "why": "Like Java's ? extends T, declared once on the type."
+      },
+      {
+       "q": "Why can reified only be used in inline functions?",
+       "right": "The concrete type is substituted at each inlined call site",
+       "wrong": [
+        "It needs reflection",
+        "It's experimental",
+        "It only works on Android"
+       ],
+       "why": "Normal generic functions lose the type to erasure."
+      }
+     ],
+     "lang": "kotlin"
+    }
+   ]
+  },
+  {
+   "id": "kt-production",
+   "level": "EXPERT",
+   "title": "Kotlin in production",
+   "emoji": "🏭",
+   "blurb": "Spring Boot with Kotlin, DSLs and sharing code across platforms.",
+   "topics": [
+    {
+     "id": "kt-spring",
+     "title": "Kotlin with Spring Boot",
+     "simple": "Spring was built for Java, and Kotlin needs a couple of adapters, like a travel plug: once they're in, everything just works, and some things work more neatly than before.",
+     "pro": "Spring Boot supports Kotlin officially. The kotlin-spring compiler plugin opens classes annotated with Spring stereotypes so proxies work; kotlin-jpa adds no-arg constructors for entities. Controllers can be suspend functions, and Spring has Kotlin DSLs for routes, beans and security.",
+     "inside": [
+      "Classes are final by default; without the all-open (kotlin-spring) plugin, @Transactional and @Configuration proxies can't subclass them and silently don't apply.",
+      "JPA needs a no-arg constructor and non-final classes; kotlin-jpa and allOpen for @Entity handle that. Avoid data classes for entities.",
+      "Spring MVC and WebFlux accept suspend controller functions and Flow return values, running them as coroutines.",
+      "Constructor injection is the natural Kotlin style: dependencies are just primary constructor parameters.",
+      "Jackson needs jackson-module-kotlin to deserialise into classes without default constructors and to respect default parameter values."
+     ],
+     "code": "plugins {\n    kotlin(\"plugin.spring\") version \"2.1.21\"   // opens @Component, @Transactional… classes\n    kotlin(\"plugin.jpa\") version \"2.1.21\"      // no-arg constructors for @Entity\n}\n\n@RestController\nclass OrderController(private val orders: OrderService) {   // constructor injection\n    @GetMapping(\"/orders/{id}\")\n    suspend fun get(@PathVariable id: Long): OrderDto = orders.find(id)\n}\n\n@Service\nclass OrderService(private val repo: OrderRepository) {\n    @Transactional\n    fun place(cmd: PlaceOrder): Order = repo.save(Order(cmd.items))\n}",
+     "pitfalls": [
+      "Forgetting the kotlin-spring plugin and wondering why @Transactional does nothing.",
+      "Using data classes as JPA entities.",
+      "Missing jackson-module-kotlin, causing 'no default constructor' errors."
+     ],
+     "quiz": [
+      {
+       "q": "Why does Spring need the kotlin-spring (all-open) plugin?",
+       "right": "Kotlin classes are final, so proxies can't subclass them",
+       "wrong": [
+        "To compile Kotlin",
+        "To support coroutines",
+        "To read application.yml"
+       ],
+       "why": "Without it, proxy-based features quietly don't apply."
+      },
+      {
+       "q": "Which module lets Jackson build Kotlin classes without no-arg constructors?",
+       "right": "jackson-module-kotlin",
+       "wrong": [
+        "kotlin-jpa",
+        "kotlinx-serialization only",
+        "spring-boot-starter-web"
+       ],
+       "why": "It uses the primary constructor and default values."
+      }
+     ],
+     "lang": "kotlin"
+    },
+    {
+     "id": "kt-dsl",
+     "title": "Type-safe builders and DSLs",
+     "simple": "A DSL is a form designed for one job, like a recipe card with labelled boxes: it reads almost like plain language, but you still can't write in the wrong box.",
+     "pro": "Lambdas with receivers (T.() -> Unit) let a block call methods on an object without naming it. Combined with extension functions and @DslMarker, they produce type-safe builders: Gradle's Kotlin DSL, Ktor routing, kotlinx.html and Spring's router and bean DSLs.",
+     "inside": [
+      "A lambda with receiver is compiled like an extension function: this inside the block is the receiver object.",
+      "@DslMarker stops an inner block from accidentally calling methods of an outer builder, which would otherwise be in scope implicitly.",
+      "Gradle's build.gradle.kts is ordinary Kotlin, so the IDE can autocomplete and type-check build scripts.",
+      "Builders usually collect configuration and then build an immutable object at the end, keeping the DSL separate from the result.",
+      "Keep DSLs small: they're great for configuration and tests, and confusing when they hide real logic."
+     ],
+     "code": "@DslMarker annotation class AlertDsl\n\n@AlertDsl class AlertBuilder {\n    var name = \"\"; var threshold = 0.0\n    private val channels = mutableListOf<String>()\n    fun notify(vararg c: String) { channels += c }\n    fun build() = Alert(name, threshold, channels.toList())\n}\n\nfun alert(block: AlertBuilder.() -> Unit): Alert = AlertBuilder().apply(block).build()\n\nval highLatency = alert {\n    name = \"p99 latency\"\n    threshold = 0.8\n    notify(\"#oncall\", \"pager\")\n}",
+     "pitfalls": [
+      "Building a DSL where a plain constructor with named arguments would do.",
+      "Leaving out @DslMarker so nested blocks call the wrong builder.",
+      "Hiding side effects inside builder blocks."
+     ],
+     "quiz": [
+      {
+       "q": "What does AlertBuilder.() -> Unit mean?",
+       "right": "A lambda where this is an AlertBuilder",
+       "wrong": [
+        "A function returning AlertBuilder",
+        "A constructor reference",
+        "A suspend function"
+       ],
+       "why": "That's a lambda with receiver."
+      },
+      {
+       "q": "What problem does @DslMarker solve?",
+       "right": "Inner blocks implicitly calling outer builders' methods",
+       "wrong": [
+        "Slow compilation",
+        "Null safety",
+        "Serialisation"
+       ],
+       "why": "It restricts the implicit receivers in nested blocks."
+      }
+     ],
+     "lang": "kotlin"
+    },
+    {
+     "id": "kt-multiplatform",
+     "title": "Kotlin Multiplatform",
+     "simple": "Multiplatform is one set of house rules shared by several homes: the rules (business logic) are written once, while each home keeps its own furniture (the user interface and platform APIs).",
+     "pro": "Kotlin Multiplatform (KMP) shares code across JVM, Android, iOS, web and desktop. Common code uses only multiplatform libraries; platform-specific parts are declared with expect and provided with actual. Compose Multiplatform can share UI too.",
+     "inside": [
+      "A KMP module has source sets: commonMain for shared code and jvmMain, iosMain and so on for platform code.",
+      "expect declares an API in common code; each platform supplies an actual implementation, checked by the compiler.",
+      "iOS gets a native framework compiled by Kotlin/Native; Swift calls it like any Objective-C framework.",
+      "Common code can't use java.* APIs; libraries such as kotlinx.coroutines, kotlinx.serialization, Ktor and SQLDelight work everywhere.",
+      "Teams often start by sharing validation rules, data models and API clients, the parts where two copies would drift apart."
+     ],
+     "code": "// commonMain\nexpect fun platformName(): String\n\nclass Greeter { fun greet() = \"Hello from ${platformName()}\" }\n\n// jvmMain\nactual fun platformName() = \"JVM ${System.getProperty(\"java.version\")}\"\n\n// iosMain\nactual fun platformName() = platform.UIKit.UIDevice.currentDevice.systemName()",
+     "pitfalls": [
+      "Trying to share everything, including UI that should feel native.",
+      "Using java.* APIs in commonMain.",
+      "Forgetting each actual must match its expect exactly."
+     ],
+     "quiz": [
+      {
+       "q": "Where does code shared by every platform live?",
+       "right": "commonMain",
+       "wrong": [
+        "jvmMain",
+        "main",
+        "shared.kts"
+       ],
+       "why": "Platform source sets depend on it."
+      },
+      {
+       "q": "What pairs with an expect declaration?",
+       "right": "An actual implementation in each platform source set",
+       "wrong": [
+        "An interface",
+        "A lambda",
+        "A Gradle task"
+       ],
+       "why": "The compiler checks every platform supplies one."
+      }
+     ],
+     "lang": "kotlin"
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,671 @@
+{
+ "format": 1,
+ "version": 1,
+ "chapters": [
+  {
+   "id": "sd-approach",
+   "level": "BEGINNER",
+   "title": "How to approach a design",
+   "emoji": "🧭",
+   "blurb": "Requirements, estimates and a repeatable method.",
+   "topics": [
+    {
+     "id": "sd-method",
+     "title": "A repeatable method for any design",
+     "simple": "Before building a house you ask who will live there and how many rooms they need, sketch the floor plan, then decide on plumbing and wiring, and finally think about storms and earthquakes. Skipping the questions means building the wrong house beautifully.",
+     "pro": "A practical design flow: 1) clarify functional and non-functional requirements; 2) estimate scale (users, requests/s, data size, read/write ratio); 3) define the API and data model; 4) draw the high-level architecture; 5) deep-dive into the hardest parts (bottlenecks, data, consistency); 6) address failures, scaling, security and observability; 7) state trade-offs and alternatives.",
+     "inside": [
+      "Non-functional requirements (latency, availability, consistency, durability, cost, compliance) drive architecture more than features do.",
+      "Start simple (one service, one database, a cache) and evolve under stated load, rather than drawing twenty boxes first.",
+      "Name the trade-off for every choice: 'we accept eventual consistency in the feed for lower latency'.",
+      "Identify the read and write paths separately; they often need different designs.",
+      "Write decisions down as architecture decision records (ADRs) so the reasoning survives."
+     ],
+     "code": "Design checklist\n────────────────\n1. Requirements   features in scope / out of scope; NFRs: p99 < 200 ms, 99.95%, data kept 7 years\n2. Estimates      DAU, peak QPS (reads, writes), storage per year, bandwidth\n3. API            POST /urls, GET /{code}  (or events, gRPC)\n4. Data model     entities, keys, access patterns, which database and why\n5. High level     clients → CDN → gateway → services → cache → DB / queue\n6. Deep dives     hot keys? ordering? idempotency? fan-out?\n7. Failures       what if the DB primary, a zone or a dependency fails?\n8. Trade-offs     what we chose, what we gave up, what we'd change at 10x",
+     "pitfalls": [
+      "Drawing boxes before asking about scale and requirements.",
+      "Ignoring non-functional requirements.",
+      "Designing for 100x scale on day one."
+     ],
+     "quiz": [
+      {
+       "q": "What usually shapes an architecture most?",
+       "right": "Non-functional requirements like latency, availability and consistency",
+       "wrong": [
+        "The number of features",
+        "The programming language",
+        "The diagram tool"
+       ],
+       "why": "They force structural choices."
+      },
+      {
+       "q": "Why write ADRs?",
+       "right": "To record decisions and their reasoning for future readers",
+       "wrong": [
+        "To generate code",
+        "To replace tests",
+        "To satisfy compilers"
+       ],
+       "why": "Context fades; documents don't."
+      }
+     ],
+     "lang": "text"
+    },
+    {
+     "id": "sd-estimates",
+     "title": "Back-of-the-envelope estimates",
+     "simple": "Planning a party by quick arithmetic: 100 guests, 3 drinks each, so about 300 drinks, call it 350 to be safe. You don't need exact numbers, just the right order of magnitude to pick the right size of fridge.",
+     "pro": "Estimate load and storage from users and behaviour: daily active users × actions per day ÷ 86,400 seconds ≈ average QPS; peak is often 2–10× average. Storage = items per day × size × retention × replication. Compare against known capacities to decide whether one machine, a cache or sharding is needed.",
+     "inside": [
+      "A day has ~86,400 seconds; 1 million requests/day ≈ 12 per second on average.",
+      "Useful latencies: memory ~100 ns, SSD random read ~100 µs, same-zone network round trip ~0.5 ms, cross-continent ~100–150 ms.",
+      "A single well-tuned PostgreSQL instance can handle thousands of simple queries per second; a Redis node tens of thousands to over a hundred thousand operations per second.",
+      "Read/write ratio decides whether caching and replicas help (reads) or partitioning is needed (writes).",
+      "Always state assumptions; the reasoning matters more than the exact number."
+     ],
+     "code": "URL shortener estimate\n──────────────────────\nNew links:   10M per month  ≈ 10,000,000 / (30 × 86,400) ≈ 4 writes/s  (peak ~20/s)\nRedirects:   100:1 read/write ≈ 400 reads/s average (peak ~2,000/s)\nRecord size: ~500 bytes (code, URL, owner, timestamps)\nStorage:     10M × 12 months × 5 years × 500 B ≈ 300 GB (× 3 replicas ≈ 900 GB)\nConclusion:  one primary DB + replicas + a cache in front of reads is plenty",
+     "pitfalls": [
+      "Designing a sharded cluster for 20 writes per second.",
+      "Forgetting peak vs average.",
+      "Ignoring replication in storage estimates."
+     ],
+     "quiz": [
+      {
+       "q": "About how many requests per second is 1 million requests per day?",
+       "right": "About 12",
+       "wrong": [
+        "About 1,000",
+        "About 1",
+        "About 100,000"
+       ],
+       "why": "1,000,000 / 86,400 ≈ 11.6."
+      },
+      {
+       "q": "Why estimate the read/write ratio?",
+       "right": "It shows whether caching and replicas or write scaling matter most",
+       "wrong": [
+        "To pick colours",
+        "To count developers",
+        "It doesn't matter"
+       ],
+       "why": "Read-heavy and write-heavy systems differ."
+      }
+     ],
+     "lang": "text"
+    },
+    {
+     "id": "sd-nfr",
+     "title": "Availability, latency and durability targets",
+     "simple": "A bus service promising 'arrives every 10 minutes, 99 days in 100, and never loses your luggage'. Each promise costs money; the right promise depends on what passengers really need.",
+     "pro": "Availability is the fraction of time a system works (99.9% ≈ 8.8 hours of downtime a year; 99.99% ≈ 53 minutes). Latency targets use percentiles (p99 < 300 ms). Durability is the probability data isn't lost (S3 is designed for 11 nines). Each target shapes redundancy, replication, caching and cost.",
+     "inside": [
+      "Serial dependencies multiply availability: two 99.9% components in a chain give about 99.8%.",
+      "Redundant parallel components improve it: two independent 99% replicas give 1 − 0.01² = 99.99% (if failures are independent).",
+      "Tail latency compounds in fan-out: a page calling 100 services each with a 1% chance of being slow is slow about 63% of the time (1 − 0.99^100).",
+      "Durability needs multiple copies in independent failure domains plus backups against logical errors.",
+      "RTO and RPO define disaster recovery: how fast to recover and how much data loss is acceptable."
+     ],
+     "code": "Availability per year\n─────────────────────\n99%      3.65 days\n99.9%    8.77 hours\n99.95%   4.38 hours\n99.99%   52.6 minutes\n99.999%  5.26 minutes\n\nFan-out tail latency: P(page is slow) = 1 - (1 - p_slow)^n\n  n = 100 calls, p_slow = 1%  →  1 - 0.99^100 ≈ 63%",
+     "pitfalls": [
+      "Promising five nines without the redundancy and operations to match.",
+      "Average latency targets instead of percentiles.",
+      "Assuming replicas protect against accidental deletes (they replicate them)."
+     ],
+     "quiz": [
+      {
+       "q": "Two services each 99.9% available, called in series. Combined availability?",
+       "right": "About 99.8%",
+       "wrong": [
+        "99.9%",
+        "99.99%",
+        "100%"
+       ],
+       "why": "Availabilities multiply in series."
+      },
+      {
+       "q": "Why does fan-out amplify tail latency?",
+       "right": "The more calls a request makes, the likelier at least one is slow",
+       "wrong": [
+        "Networks get faster",
+        "Caches stop working",
+        "It doesn't"
+       ],
+       "why": "1 − 0.99^100 ≈ 63%."
+      }
+     ],
+     "lang": "text"
+    }
+   ]
+  },
+  {
+   "id": "sd-building-blocks",
+   "level": "INTERMEDIATE",
+   "title": "Building blocks",
+   "emoji": "🧱",
+   "blurb": "Scaling, load balancing, caching, CDNs and queues.",
+   "topics": [
+    {
+     "id": "sd-scaling",
+     "title": "Vertical vs horizontal scaling and statelessness",
+     "simple": "A busier restaurant can hire a faster chef (vertical) or add more cooks (horizontal). Adding cooks only works if any cook can make any dish because the recipes aren't kept in one cook's head (stateless).",
+     "pro": "Vertical scaling uses bigger machines: simple, but limited and a single point of failure. Horizontal scaling adds machines behind a load balancer: near-unlimited and resilient, but requires stateless services (session and state in shared stores), and pushes the bottleneck to databases and shared resources.",
+     "inside": [
+      "Move state out of app servers: sessions to Redis or tokens, files to object storage, caches to shared caches.",
+      "Autoscaling reacts to load, but warm-up time (JVM, caches) means scaling ahead of peaks or keeping headroom.",
+      "Databases scale vertically first, then with read replicas, caching, partitioning and finally sharding.",
+      "Amdahl's law: the serial part of the work limits speed-up from adding machines.",
+      "Scale the cheapest bottleneck first; measure before adding complexity."
+     ],
+     "code": "Step-by-step scaling of a typical web app\n──────────────────────────────────────────\n1 server (app + DB)                         → simple, single point of failure\nApp × N behind a load balancer + 1 DB       → stateless app scales out\n+ cache (Redis) + CDN                       → most reads never hit the DB\n+ read replicas                             → more read capacity\n+ async work via queues                     → smooth spikes, faster responses\n+ partition / shard the hottest data        → write scaling, at a complexity cost",
+     "pitfalls": [
+      "Storing sessions in app server memory.",
+      "Scaling app servers while the database is the bottleneck.",
+      "Jumping straight to sharding."
+     ],
+     "quiz": [
+      {
+       "q": "What must be true before an app scales horizontally easily?",
+       "right": "It's stateless (state lives in shared stores)",
+       "wrong": [
+        "It runs on one machine",
+        "It uses vertical scaling",
+        "It has no database"
+       ],
+       "why": "Any instance can serve any request."
+      },
+      {
+       "q": "Main limit of vertical scaling?",
+       "right": "Machine size limits and a single point of failure",
+       "wrong": [
+        "It's always slower",
+        "It needs Kubernetes",
+        "It can't run Java"
+       ],
+       "why": "There's a biggest box."
+      }
+     ],
+     "lang": "text"
+    },
+    {
+     "id": "sd-lb",
+     "title": "Load balancing",
+     "simple": "A host at a busy restaurant seating each new group at a free table, skipping tables being cleaned, and noticing when a waiter has gone home.",
+     "pro": "Load balancers distribute requests across healthy instances. L4 balancers work on TCP/UDP connections; L7 balancers understand HTTP (routing by path/host, TLS termination, retries). Algorithms: round robin, least connections, weighted, and consistent hashing for affinity. Health checks remove failing instances.",
+     "inside": [
+      "Least-connections or least-outstanding-requests handles uneven request costs better than round robin.",
+      "Consistent hashing keeps the same key on the same backend (cache locality) and moves only ~1/n of keys when nodes change.",
+      "Sticky sessions tie users to instances; they undermine statelessness and uneven load, so prefer shared session stores.",
+      "Global load balancing (DNS latency routing, anycast) sends users to the nearest healthy region.",
+      "The load balancer itself must be redundant (managed services handle this)."
+     ],
+     "code": "Consistent hashing ring\n───────────────────────\n           node A (hash 10)\n        /                  \\\nkey k1 (hash 15) → next node clockwise = B\n node D (hash 80)        node B (hash 40)\n        \\                  /\n           node C (hash 60)\nAdding node E at hash 50 moves only keys between 40 and 50 (from C to E).\nVirtual nodes (many points per server) even out the distribution.",
+     "pitfalls": [
+      "Sticky sessions as a substitute for shared state.",
+      "No health checks.",
+      "A single load balancer instance."
+     ],
+     "quiz": [
+      {
+       "q": "What does consistent hashing minimise when a node is added?",
+       "right": "The number of keys that move to a different node",
+       "wrong": [
+        "Latency",
+        "Memory use",
+        "TLS handshakes"
+       ],
+       "why": "Only about 1/n of keys move."
+      },
+      {
+       "q": "Which balancer can route by URL path?",
+       "right": "An L7 (HTTP) load balancer",
+       "wrong": [
+        "An L4 load balancer",
+        "A DNS A record",
+        "A switch"
+       ],
+       "why": "It understands HTTP."
+      }
+     ],
+     "lang": "text"
+    },
+    {
+     "id": "sd-caching",
+     "title": "Caching strategies and invalidation",
+     "simple": "Keeping your most-used spices next to the stove instead of in the pantry. Faster cooking, but if you refill the pantry jar, remember the stove jar is now old.",
+     "pro": "Caches store copies closer to readers: browser, CDN, reverse proxy, application (in-process), distributed (Redis) and database buffer caches. Patterns: cache-aside, read-through, write-through, write-behind. The hard parts are invalidation, consistency, stampedes and choosing what not to cache.",
+     "inside": [
+      "Cache hit ratio and the cost of a miss decide value; caching data read once is pointless.",
+      "TTL plus explicit invalidation on writes gives bounded staleness.",
+      "Cache keys must include everything that changes the result (user, locale, version).",
+      "Stampede protection: request coalescing, stale-while-revalidate, jittered TTLs.",
+      "Caches are not durable; the system must work (slower) when the cache is empty or down."
+     ],
+     "code": "Where to cache (outermost first)\n────────────────────────────────\nBrowser        Cache-Control: max-age, ETag            static assets, public pages\nCDN            edge caches worldwide                     images, JS, public API responses\nGateway/proxy  short-TTL response cache                  popular product pages\nApp (L1)       Caffeine, seconds                         hot config, tiny hot sets\nShared (L2)    Redis, minutes                            product details, sessions\nDatabase       buffer pool                               automatic",
+     "pitfalls": [
+      "Caching without an invalidation plan.",
+      "Keys missing the user or locale (showing one user's data to another).",
+      "A system that falls over when the cache is cold."
+     ],
+     "quiz": [
+      {
+       "q": "What must a cache key include?",
+       "right": "Everything that changes the result (user, locale, version...)",
+       "wrong": [
+        "Only the URL path",
+        "A timestamp",
+        "Nothing beyond the id"
+       ],
+       "why": "Otherwise wrong data is served."
+      },
+      {
+       "q": "What should happen when the cache is empty or down?",
+       "right": "The system still works, just slower",
+       "wrong": [
+        "Everything fails",
+        "Users are logged out",
+        "Data is lost"
+       ],
+       "why": "Caches are optimisations, not sources of truth."
+      }
+     ],
+     "lang": "text"
+    },
+    {
+     "id": "sd-async",
+     "title": "Queues and asynchronous processing",
+     "simple": "A takeaway counter that gives you a ticket number and calls it when your food is ready, instead of making you stand at the till while the kitchen cooks.",
+     "pro": "Message queues and event streams decouple producers from consumers in time: requests return quickly while work (emails, image processing, payments settlement) happens in the background. Queues absorb spikes (load levelling), allow independent scaling of workers and retry failed work. The cost is eventual consistency and more moving parts.",
+     "inside": [
+      "Load levelling: a burst of 10,000 uploads queues up and workers drain it at a steady rate.",
+      "Delivery is usually at-least-once, so consumers must be idempotent.",
+      "Back-pressure: bounded queues and consumer lag alerts prevent silent overload.",
+      "Dead-letter queues hold messages that keep failing, for inspection and replay.",
+      "Respond with 202 Accepted plus a status resource or a later notification for long-running work."
+     ],
+     "code": "Synchronous upload (slow, fragile)\n  client → API → resize 5 images → store → respond   (3 s, fails if resizer is down)\n\nAsynchronous (fast, resilient)\n  client → API → store original → enqueue job → 202 Accepted   (80 ms)\n  workers ← queue → resize → store thumbnails → notify / update status",
+     "pitfalls": [
+      "Doing slow work inside the request.",
+      "Non-idempotent consumers.",
+      "Unbounded queues with no lag alerts."
+     ],
+     "quiz": [
+      {
+       "q": "What is load levelling?",
+       "right": "A queue absorbs bursts so workers process at a steady rate",
+       "wrong": [
+        "Balancing CPU between cores",
+        "Equal database sizes",
+        "Rate limiting users"
+       ],
+       "why": "Spikes don't overwhelm downstream systems."
+      },
+      {
+       "q": "Why must queue consumers be idempotent?",
+       "right": "Messages can be delivered more than once",
+       "wrong": [
+        "Queues reorder all messages",
+        "To be faster",
+        "Queues require it to compile"
+       ],
+       "why": "At-least-once delivery is the norm."
+      }
+     ],
+     "lang": "text"
+    }
+   ]
+  },
+  {
+   "id": "sd-data",
+   "level": "ADVANCED",
+   "title": "Data at scale",
+   "emoji": "🗄️",
+   "blurb": "Replication, partitioning, CAP and consistency models.",
+   "topics": [
+    {
+     "id": "sd-replication",
+     "title": "Replication: leader-follower and beyond",
+     "simple": "Keeping copies of the shop's ledger in several branches. One branch writes new entries and posts them to the others (leader-follower), or every branch can write and they reconcile later (multi-leader), or you only trust an entry once most branches have it (quorums).",
+     "pro": "Replication keeps copies of data on several nodes for availability, durability and read scaling. Leader-follower (single leader) is the most common; multi-leader suits multi-region writes with conflict resolution; leaderless systems (Dynamo-style, Cassandra) use quorums. Synchronous replication trades latency for durability; asynchronous risks losing recent writes on failover.",
+     "inside": [
+      "Replication lag causes stale reads; read-your-own-writes and monotonic reads need routing or session guarantees.",
+      "Failover must elect exactly one new leader; split brain (two leaders) corrupts data, so fencing is essential.",
+      "Quorums: with N replicas, writes to W and reads from R nodes with R + W > N overlap and see the latest acknowledged write.",
+      "Multi-leader conflicts need a strategy: last-write-wins (loses data), merge functions, or CRDTs.",
+      "Consensus algorithms (Raft, Paxos) underpin leader election and replicated logs in etcd, Kafka KRaft and distributed SQL."
+     ],
+     "code": "Quorum example: N = 3 replicas\n──────────────────────────────\nW = 2, R = 2  → R + W = 4 > 3  → every read overlaps the latest write\nW = 1, R = 1  → fast, but reads may be stale\nW = 3, R = 1  → durable writes, fast reads, but writes fail if any node is down\n\nRead-your-own-writes: after a user updates their profile, read it from the leader\n(or wait until the replica has caught up to the user's last write position).",
+     "pitfalls": [
+      "Reading your own just-written data from an async replica.",
+      "Failover without fencing the old leader.",
+      "Last-write-wins for data that must not be lost."
+     ],
+     "quiz": [
+      {
+       "q": "With N = 3, which W and R guarantee overlapping quorums?",
+       "right": "W = 2, R = 2",
+       "wrong": [
+        "W = 1, R = 1",
+        "W = 1, R = 2",
+        "W = 0, R = 3"
+       ],
+       "why": "R + W must exceed N."
+      },
+      {
+       "q": "What is split brain?",
+       "right": "Two nodes both acting as leader",
+       "wrong": [
+        "A corrupted disk",
+        "A slow network",
+        "Two databases on one server"
+       ],
+       "why": "Fencing prevents it."
+      }
+     ],
+     "lang": "text"
+    },
+    {
+     "id": "sd-partitioning",
+     "title": "Partitioning and sharding",
+     "simple": "A library too big for one building is split across several: authors A–F in one, G–M in the next. Finding a book means knowing which building, and a library where everyone wants 'J' books gets a crowded J building.",
+     "pro": "Partitioning splits data across nodes so each handles a subset: by key range (good for range scans, risk of hot ranges) or by hash (even spread, no range scans). Choosing the partition key is the critical decision: it should spread load evenly and keep related data together for common queries. Secondary indexes and cross-partition queries become harder.",
+     "inside": [
+      "Hot keys (a celebrity's profile, a flash-sale item) overload one partition; add suffixes, cache aggressively or split that key's traffic.",
+      "Rebalancing moves data when nodes are added; consistent hashing or many fixed virtual partitions keep moves small.",
+      "Local secondary indexes need scatter-gather queries; global secondary indexes need extra writes and are eventually consistent.",
+      "Co-locate data that's queried together (orders with their customer) under the same partition key.",
+      "Cross-partition transactions are expensive; design so most operations touch one partition."
+     ],
+     "code": "Choosing a partition key for orders\n───────────────────────────────────\ncreated_at        range scans by time, but all writes hit the newest partition (hot)\norder_id (hash)   even writes, but 'orders of customer X' touches every partition\ncustomer_id       a customer's orders together, even spread across many customers ✓\n                  (watch for very large customers: maybe customer_id + month)",
+     "pitfalls": [
+      "Partitioning by a monotonically increasing key.",
+      "Partition keys absent from most queries.",
+      "Ignoring hot keys until a sale day."
+     ],
+     "quiz": [
+      {
+       "q": "What's the main risk of range partitioning by timestamp?",
+       "right": "All new writes hit the same partition",
+       "wrong": [
+        "Data loss",
+        "No range scans",
+        "Too many indexes"
+       ],
+       "why": "The newest range is always hot."
+      },
+      {
+       "q": "What makes a good partition key?",
+       "right": "Even load spread and present in most queries",
+       "wrong": [
+        "Unique per row always",
+        "A timestamp",
+        "Short strings"
+       ],
+       "why": "Targeted queries stay on one partition."
+      }
+     ],
+     "lang": "text"
+    },
+    {
+     "id": "sd-cap",
+     "title": "CAP, PACELC and consistency models",
+     "simple": "Two branch offices lose their phone line. Either they keep serving customers with possibly out-of-date records (available), or they refuse some requests until the line is fixed (consistent). They can't have both while the line is down.",
+     "pro": "The CAP theorem says that during a network partition, a distributed system must choose between consistency (every read sees the latest write) and availability (every request gets a non-error response). PACELC adds: Else, when there's no partition, the trade-off is between latency and consistency. Consistency models range from linearizable to causal to eventual.",
+     "inside": [
+      "Partitions are unavoidable in distributed systems, so the real choice is CP or AP behaviour when they happen.",
+      "Linearizability: operations appear instantaneous and ordered in real time; strongest and most expensive.",
+      "Causal consistency preserves cause-and-effect order (a reply never appears before its question) with better availability.",
+      "Eventual consistency guarantees convergence when updates stop; fine for likes and feeds, not for balances.",
+      "Many systems let you choose per operation (DynamoDB strongly consistent reads, Cassandra consistency levels, MongoDB read/write concerns)."
+     ],
+     "code": "Choosing per feature\n────────────────────\nAccount balance, stock at checkout   → strong consistency (CP): refuse rather than be wrong\nShopping cart                        → available (AP), merge conflicts (union of items)\nLike counts, view counts             → eventual consistency, approximate is fine\nSocial feed                          → eventual, but causal (no comment before its post)\nUsername uniqueness                  → strong (a single authoritative check)",
+     "pitfalls": [
+      "Claiming a system is 'CA' in a distributed setting.",
+      "Strong consistency everywhere (slow, less available).",
+      "Eventual consistency for money."
+     ],
+     "quiz": [
+      {
+       "q": "During a network partition, CAP says you must choose between…",
+       "right": "Consistency and availability",
+       "wrong": [
+        "Latency and throughput",
+        "Cost and speed",
+        "Security and usability"
+       ],
+       "why": "Partition tolerance isn't optional."
+      },
+      {
+       "q": "What does PACELC add to CAP?",
+       "right": "Without partitions, the trade-off is latency vs consistency",
+       "wrong": [
+        "Partitions never happen",
+        "Availability is free",
+        "Security trade-offs"
+       ],
+       "why": "Consistency costs latency even in normal operation."
+      }
+     ],
+     "lang": "text"
+    },
+    {
+     "id": "sd-ids",
+     "title": "Generating unique IDs at scale",
+     "simple": "Giving every parcel in a nationwide courier network a unique tracking number without every depot phoning head office each time: each depot gets its own prefix and numbers its parcels itself.",
+     "pro": "Distributed systems need unique ids without a single bottleneck. Options: database sequences (simple, central), UUIDv4 (random, no coordination, poor index locality), UUIDv7 (time-ordered and random, standardised in RFC 9562), Snowflake-style 64-bit ids (timestamp + machine id + sequence) and range allocation (each server reserves blocks of ids).",
+     "inside": [
+      "Time-ordered ids (UUIDv7, Snowflake) insert at the end of B-tree indexes, avoiding the page splits and cache misses of random UUIDv4 keys.",
+      "Snowflake layout: 41 bits of milliseconds (~69 years), 10 bits of machine id, 12 bits of sequence: about 4,096 ids per millisecond per machine.",
+      "Clock skew and clocks moving backwards must be handled (wait, or refuse to issue ids) or duplicates appear.",
+      "Public ids shouldn't leak volume or be guessable when that matters; sequential ids reveal business size and invite enumeration.",
+      "Prefixed ids (ord_..., cus_...) make logs and support conversations clearer."
+     ],
+     "code": "Snowflake-style 64-bit id\n┌─ 1 bit unused ─┬─ 41 bits ms since epoch ─┬─ 10 bits machine ─┬─ 12 bits sequence ─┐\n\nUUIDv7 (RFC 9562): 48-bit Unix ms timestamp + version + random bits\n  018f2a6b-3c4d-7e5f-9a1b-2c3d4e5f6a7b   <- sorts by creation time\n\nChoosing\n  single database, internal ids     → bigint identity / sequence\n  many writers, public ids          → UUIDv7 (or prefixed random ids)\n  compact 64-bit ids at huge scale  → Snowflake-style generator",
+     "pitfalls": [
+      "Random UUIDv4 primary keys on very large, write-heavy tables.",
+      "Snowflake generators that ignore clock moving backwards.",
+      "Sequential public ids that leak business volume."
+     ],
+     "quiz": [
+      {
+       "q": "Why are UUIDv7 keys friendlier to B-tree indexes than UUIDv4?",
+       "right": "They're time-ordered, so inserts go to the end of the index",
+       "wrong": [
+        "They're shorter",
+        "They're numeric",
+        "They're encrypted"
+       ],
+       "why": "Random keys scatter inserts across pages."
+      },
+      {
+       "q": "What does the sequence part of a Snowflake id allow?",
+       "right": "Many unique ids per millisecond on one machine",
+       "wrong": [
+        "Encryption",
+        "Sorting by user",
+        "Choosing a region"
+       ],
+       "why": "12 bits = 4,096 per ms per machine."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "sd-classics",
+   "level": "EXPERT",
+   "title": "Classic designs, step by step",
+   "emoji": "🏗️",
+   "blurb": "URL shortener, news feed, rate limiter and chat.",
+   "topics": [
+    {
+     "id": "sd-shortener",
+     "title": "Design a URL shortener",
+     "simple": "A cloakroom that turns long coats into small numbered tickets. Handing back the ticket must instantly return the right coat, even when thousands of people arrive at once.",
+     "pro": "Requirements: create short codes for long URLs, redirect fast (very read-heavy), optional custom aliases and expiry, analytics. Key decisions: code generation (counter + base62, or random with collision checks), storage (key-value lookup by code), caching hot codes, 301 vs 302 redirects, and asynchronous click analytics.",
+     "inside": [
+      "Base62 with 7 characters gives 62^7 ≈ 3.5 trillion codes.",
+      "A distributed counter (ranges handed out per server, or a Snowflake-style id) avoids collisions without coordination per request; random codes need a uniqueness check.",
+      "Redirect reads dominate: cache code → URL in Redis/CDN; a 302 keeps analytics accurate, a 301 lets browsers cache (fewer hits, less data).",
+      "Analytics events go to a queue/stream and are aggregated asynchronously, never slowing the redirect.",
+      "Abuse protection: rate limit creation, scan target URLs for malware/phishing, block private IP targets."
+     ],
+     "code": "API\n  POST /links {url, alias?, expiresAt?} → 201 {code: \"aZ3k9Qx\"}\n  GET  /{code}                       → 302 Location: <long url>\n\nData (key-value or SQL)\n  links(code PK, url, owner_id, created_at, expires_at)\n\nFlow\n  GET /aZ3k9Qx → CDN/edge cache → Redis (hit 95%+) → DB on miss → 302\n             └→ click event → Kafka → aggregator → analytics store\n\nCode generation: id from a range allocator (e.g. 1,000 ids per server) → base62 encode",
+     "pitfalls": [
+      "Generating codes with MD5 of the URL and ignoring collisions.",
+      "Writing analytics synchronously in the redirect path.",
+      "No abuse controls on link creation."
+     ],
+     "quiz": [
+      {
+       "q": "Why does a URL shortener lean so heavily on caching?",
+       "right": "Redirects vastly outnumber creations and must be fast",
+       "wrong": [
+        "Writes are slow",
+        "URLs are large",
+        "Caching is required by HTTP"
+       ],
+       "why": "It's a read-heavy key lookup."
+      },
+      {
+       "q": "How many codes do 7 base62 characters allow?",
+       "right": "About 3.5 trillion",
+       "wrong": [
+        "About 62 million",
+        "About 7 billion",
+        "About 1 million"
+       ],
+       "why": "62^7 ≈ 3.52 × 10^12."
+      }
+     ],
+     "lang": "text"
+    },
+    {
+     "id": "sd-feed",
+     "title": "Design a news feed",
+     "simple": "A newspaper for each reader. You can print every reader's paper the moment news happens (push to their doorstep) or let each reader assemble their paper when they open the door (pull). For a celebrity with millions of followers, printing millions of copies instantly is costly.",
+     "pro": "Feed generation uses fan-out on write (push a post id into each follower's feed list), fan-out on read (merge followees' recent posts when the user opens the feed), or a hybrid: push for normal users, pull for celebrity accounts. Feeds store post ids in caches (sorted sets), hydrate posts in batches, rank them, and paginate with cursors.",
+     "inside": [
+      "Fan-out on write makes reads fast but writes expensive for accounts with millions of followers.",
+      "Fan-out on read keeps writes cheap but makes reads slower; it suits celebrities and inactive users.",
+      "Hybrid: precompute feeds for most users, merge celebrity posts at read time.",
+      "Store only ids in feed lists; hydrate post content, author info and counts via batched cache lookups.",
+      "Ranking (recency, affinity, engagement) usually happens at read time on a candidate set."
+     ],
+     "code": "Write path (post by Asha, 300 followers)\n  POST /posts → posts DB → event PostCreated → fan-out workers\n            → for each follower: ZADD feed:{followerId} <timestamp> <postId>  (trim to 800)\n\nWrite path (celebrity, 20M followers)\n  store the post only; no fan-out\n\nRead path\n  GET /feed?cursor=... → ZREVRANGE feed:{me} → + recent posts of celebrities I follow\n                       → merge, rank, take 20 → batch-hydrate posts/users → response",
+     "pitfalls": [
+      "Fan-out on write for celebrities.",
+      "Storing whole post bodies in every feed list.",
+      "Offset pagination on feeds."
+     ],
+     "quiz": [
+      {
+       "q": "Why use fan-out on read for celebrities?",
+       "right": "Pushing to millions of followers per post is too expensive",
+       "wrong": [
+        "Celebrities post less",
+        "It's more consistent",
+        "Followers don't read"
+       ],
+       "why": "Merge their posts at read time instead."
+      },
+      {
+       "q": "What do feed lists usually store?",
+       "right": "Post ids, hydrated later in batches",
+       "wrong": [
+        "Full post bodies and images",
+        "User passwords",
+        "HTML pages"
+       ],
+       "why": "Small and cheap to fan out."
+      }
+     ],
+     "lang": "text"
+    },
+    {
+     "id": "sd-ratelimiter",
+     "title": "Design a distributed rate limiter",
+     "simple": "A ticket machine at a fairground ride that hands out a limited number of tokens per minute to each family. Every gate checks the same shared machine, so a family can't cheat by running to a different gate.",
+     "pro": "Requirements: limit requests per client (user, API key, IP) per time window, low added latency, shared across many gateway instances, and clear responses (429 with headers). Choices: algorithm (token bucket, sliding window), where it runs (gateway, sidecar, library), shared state (Redis with atomic Lua), and failure behaviour if the limiter store is down.",
+     "inside": [
+      "Token bucket in Redis: one key per client with tokens and last-refill time, updated atomically by a Lua script in one round trip.",
+      "Local in-memory pre-checks with periodic syncing reduce Redis load at very high traffic, trading some accuracy.",
+      "Fail open (allow) or fail closed (deny) when Redis is unavailable is a business decision; most public APIs fail open with alerts.",
+      "Different limits per tier and endpoint come from configuration, cached in the gateway.",
+      "Return 429 with Retry-After and RateLimit headers so well-behaved clients back off."
+     ],
+     "code": "Request → gateway → limiter.check(clientId, route)\n                     └─ Redis EVALSHA token_bucket {rl:client:route} capacity=100 rate=10/s now\n                        → allowed (tokens left) → forward to service\n                        → denied → 429, Retry-After: 2, RateLimit: limit=100, remaining=0, reset=2\n\nRedis down? → fail open + alert (public API) / fail closed (login brute-force limiter)",
+     "pitfalls": [
+      "Per-instance counters in a multi-instance gateway.",
+      "Non-atomic read-then-write updates.",
+      "No decision on failure behaviour."
+     ],
+     "quiz": [
+      {
+       "q": "Why use a Lua script for the token bucket in Redis?",
+       "right": "The read-refill-decrement must be atomic and in one round trip",
+       "wrong": [
+        "Lua is required for Redis",
+        "It's more secure",
+        "It stores more data"
+       ],
+       "why": "Concurrent requests would race otherwise."
+      },
+      {
+       "q": "Should a login brute-force limiter fail open when its store is down?",
+       "right": "Usually no; failing closed protects accounts",
+       "wrong": [
+        "Always yes",
+        "It doesn't matter",
+        "Limiters never fail"
+       ],
+       "why": "The choice depends on the risk."
+      }
+     ],
+     "lang": "text"
+    },
+    {
+     "id": "sd-chat",
+     "title": "Design a chat system",
+     "simple": "A post office for instant notes: each person keeps a direct line open to the post office, notes are logged in order for each conversation, and if the recipient's line is down, the note waits in their mailbox and a doorbell (push notification) rings.",
+     "pro": "Requirements: 1:1 and group messages, delivery and read receipts, online presence, history, multi-device sync, push notifications. Design: persistent connections (WebSockets) to stateless chat gateways, a routing layer that knows which gateway holds each user's connection, a message store partitioned by conversation with per-conversation sequence numbers, and offline delivery via push.",
+     "inside": [
+      "Messages get a monotonically increasing sequence per conversation, giving ordering and letting clients sync 'everything after seq N'.",
+      "Connection registry (user → gateway) in Redis lets any service route a message to the right gateway; pub/sub between gateways delivers it.",
+      "Store messages in a wide-column or partitioned store keyed by conversation_id with time/sequence clustering (Cassandra-style).",
+      "Delivery is at-least-once with client-generated message ids for deduplication.",
+      "Large groups switch from per-member fan-out to members pulling from the group log."
+     ],
+     "code": "Send\n  client A ──WebSocket──▶ gateway-3 → chat service: assign seq 1042 in conv_77, store\n                                     → lookup recipient B → gateway-8 (Redis registry)\n                                     → publish to gateway-8 → push over B's WebSocket\n                                     → B offline? → push notification (FCM/APNs)\nSync after reconnect\n  B: \"conv_77 after seq 1037\" → chat service returns 1038..1042\nTables\n  messages(conversation_id, seq, message_id, sender, body, sent_at)  PRIMARY KEY ((conversation_id), seq)",
+     "pitfalls": [
+      "Relying on timestamps from clients for ordering.",
+      "Sticky state in gateways that can't be routed to.",
+      "Fan-out per member for huge groups."
+     ],
+     "quiz": [
+      {
+       "q": "Why give each conversation its own sequence numbers?",
+       "right": "Reliable ordering and easy 'sync after N' for reconnecting devices",
+       "wrong": [
+        "To save storage",
+        "Timestamps are forbidden",
+        "For encryption"
+       ],
+       "why": "Client clocks can't be trusted."
+      },
+      {
+       "q": "How does a message reach a user connected to a different gateway?",
+       "right": "A connection registry finds their gateway, then pub/sub delivers it",
+       "wrong": [
+        "Broadcast to every user",
+        "Store it in the browser",
+        "It can't"
+       ],
+       "why": "Gateways stay stateless and routable."
+      }
+     ],
+     "lang": "text"
+    }
+   ]
+  }
+ ]
+}

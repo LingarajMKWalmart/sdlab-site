@@ -1,0 +1,1289 @@
+{
+ "format": 1,
+ "version": 1,
+ "chapters": [
+  {
+   "id": "sql-queries",
+   "level": "BEGINNER",
+   "title": "Tables and queries",
+   "emoji": "📋",
+   "blurb": "Create tables, read, join, group and change data.",
+   "topics": [
+    {
+     "id": "sql-tables",
+     "title": "Tables, rows and keys",
+     "simple": "A spreadsheet with strict rules: every column has a type, every row has a unique label (the primary key), and one sheet can point at rows in another by quoting their label (a foreign key).",
+     "pro": "A relational table has named, typed columns and rows. A primary key uniquely identifies each row; a foreign key references another table's key and the database enforces that the referenced row exists. SQL is declarative: you describe the result, the database decides how to get it.",
+     "inside": [
+      "In PostgreSQL each table is a heap file split into 8 KB pages; rows (tuples) have a header with visibility info plus the column data.",
+      "Primary keys automatically get a unique B-tree index; foreign keys do not, so index FK columns you join or delete on.",
+      "Surrogate keys (bigint identity, UUID) are stable; natural keys (email) change in the real world.",
+      "UUIDv7 is time-ordered, so it indexes almost as well as a sequence while staying globally unique; random UUIDv4 scatters inserts across the index.",
+      "GENERATED ALWAYS AS IDENTITY is the standard replacement for SERIAL."
+     ],
+     "code": "CREATE TABLE customers (\n    id         bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,\n    email      text NOT NULL UNIQUE,\n    name       text NOT NULL,\n    created_at timestamptz NOT NULL DEFAULT now()\n);\n\nCREATE TABLE orders (\n    id          bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,\n    customer_id bigint NOT NULL REFERENCES customers(id),\n    status      text NOT NULL DEFAULT 'PLACED',\n    total_minor bigint NOT NULL CHECK (total_minor >= 0),\n    created_at  timestamptz NOT NULL DEFAULT now()\n);\nCREATE INDEX orders_customer_idx ON orders (customer_id);   -- FKs aren't indexed automatically",
+     "pitfalls": [
+      "Forgetting to index foreign key columns.",
+      "Using email or name as the primary key.",
+      "Tables with no primary key at all."
+     ],
+     "quiz": [
+      {
+       "q": "Does PostgreSQL index a foreign key column automatically?",
+       "right": "No, only the referenced primary key/unique side",
+       "wrong": [
+        "Yes, always",
+        "Only for bigint",
+        "Only with ON DELETE CASCADE"
+       ],
+       "why": "Add the index yourself if you join or delete through it."
+      },
+      {
+       "q": "What does a foreign key guarantee?",
+       "right": "The referenced row exists",
+       "wrong": [
+        "Fast joins",
+        "Unique values",
+        "Sorted rows"
+       ],
+       "why": "Referential integrity, enforced on insert, update and delete."
+      }
+     ],
+     "lang": "sql"
+    },
+    {
+     "id": "sql-select",
+     "title": "SELECT, WHERE, ORDER BY, LIMIT",
+     "simple": "Asking a librarian: 'from the fiction shelf (FROM), only books by Indian authors (WHERE), newest first (ORDER BY), just ten (LIMIT), and tell me only titles and years (SELECT)'.",
+     "pro": "SELECT chooses columns and expressions, FROM names the source, WHERE filters rows, ORDER BY sorts, LIMIT/OFFSET restrict the count. The logical order of evaluation is FROM → WHERE → GROUP BY → HAVING → SELECT → ORDER BY → LIMIT, which explains why column aliases can't be used in WHERE.",
+     "inside": [
+      "Without ORDER BY, row order is undefined; it can change between runs, versions or after a VACUUM.",
+      "SELECT * pulls every column, defeats index-only scans and breaks when columns are added; list what you need.",
+      "Comparisons with NULL are never true: WHERE x = NULL matches nothing; use IS NULL.",
+      "LIKE 'abc%' can use a B-tree index (with the right operator class); LIKE '%abc' can't, so use trigram (pg_trgm) or full-text search.",
+      "Parameterise values ($1, ?) instead of concatenating strings: it prevents SQL injection and lets plans be reused."
+     ],
+     "code": "SELECT id, status, total_minor / 100.0 AS total\nFROM orders\nWHERE customer_id = $1\n  AND created_at >= now() - interval '30 days'\n  AND status IN ('PAID', 'SHIPPED')\nORDER BY created_at DESC, id DESC\nLIMIT 20;\n\n-- this fails: the alias doesn't exist yet when WHERE runs\n-- SELECT total_minor / 100.0 AS total FROM orders WHERE total > 50;",
+     "pitfalls": [
+      "Relying on row order without ORDER BY.",
+      "WHERE col = NULL.",
+      "SELECT * in application queries."
+     ],
+     "quiz": [
+      {
+       "q": "Why can't you use a SELECT alias in WHERE?",
+       "right": "WHERE is evaluated before SELECT",
+       "wrong": [
+        "Aliases are only for ORDER BY",
+        "PostgreSQL forbids aliases",
+        "Aliases must be quoted"
+       ],
+       "why": "Logical order: FROM, WHERE, GROUP BY, HAVING, SELECT, ORDER BY."
+      },
+      {
+       "q": "Rows come back in which order without ORDER BY?",
+       "right": "No guaranteed order",
+       "wrong": [
+        "Insertion order",
+        "Primary key order",
+        "Alphabetical"
+       ],
+       "why": "Any order you see is an accident of the plan."
+      }
+     ],
+     "lang": "sql"
+    },
+    {
+     "id": "sql-joins",
+     "title": "Joins: inner, left and the rest",
+     "simple": "Matching guests with their table numbers. An inner join lists only guests who have a table. A left join lists every guest, with 'no table yet' for the rest.",
+     "pro": "INNER JOIN returns rows that match on both sides; LEFT JOIN keeps every row from the left with NULLs where nothing matches; FULL JOIN keeps both sides; CROSS JOIN pairs every row with every row. The planner implements joins with nested loop, hash join or merge join.",
+     "inside": [
+      "Nested loop: for each outer row, look up matches (fast with an index on the inner side, terrible without). Hash join: build a hash table of the smaller side, probe with the other. Merge join: walk two sorted inputs together.",
+      "A condition on the right table in WHERE turns a LEFT JOIN into an inner join (NULLs fail the condition); put it in the ON clause instead.",
+      "Joining on columns of different types prevents index use; keep key types identical.",
+      "Anti-join ('customers with no orders'): LEFT JOIN ... WHERE o.id IS NULL, or NOT EXISTS (often the clearest).",
+      "Join order doesn't change the result for inner joins; the planner reorders them by estimated cost."
+     ],
+     "code": "-- every customer with their order count, including those with none\nSELECT c.id, c.name, count(o.id) AS orders\nFROM customers c\nLEFT JOIN orders o ON o.customer_id = c.id AND o.status <> 'CANCELLED'   -- filter in ON keeps the LEFT\nGROUP BY c.id, c.name;\n\n-- customers who never ordered (anti-join)\nSELECT c.*\nFROM customers c\nWHERE NOT EXISTS (SELECT 1 FROM orders o WHERE o.customer_id = c.id);\n\n-- accidental inner join: WHERE removes customers with no orders\nSELECT c.name, o.id FROM customers c LEFT JOIN orders o ON o.customer_id = c.id\nWHERE o.status = 'PAID';",
+     "pitfalls": [
+      "Filtering the right table of a LEFT JOIN in WHERE.",
+      "count(*) instead of count(o.id) in a LEFT JOIN (counts the NULL row as 1).",
+      "Joining on mismatched types."
+     ],
+     "quiz": [
+      {
+       "q": "LEFT JOIN orders o ... WHERE o.status = 'PAID' behaves like…",
+       "right": "An inner join",
+       "wrong": [
+        "A cross join",
+        "A full join",
+        "A left join"
+       ],
+       "why": "Rows without orders have NULL status, which fails the WHERE."
+      },
+      {
+       "q": "Which join algorithm builds an in-memory table of one side?",
+       "right": "Hash join",
+       "wrong": [
+        "Nested loop",
+        "Merge join",
+        "Cross join"
+       ],
+       "why": "It hashes the smaller input, then probes it."
+      }
+     ],
+     "lang": "sql"
+    },
+    {
+     "id": "sql-aggregates",
+     "title": "GROUP BY, aggregates and HAVING",
+     "simple": "Sorting receipts into envelopes by month, then writing the total and count on each envelope. HAVING is throwing away envelopes whose total is too small.",
+     "pro": "GROUP BY collapses rows into groups; aggregate functions (count, sum, avg, min, max, array_agg, string_agg) compute one value per group. WHERE filters rows before grouping; HAVING filters groups after. FILTER (WHERE ...) computes conditional aggregates in one pass.",
+     "inside": [
+      "Every selected column must be grouped or aggregated (PostgreSQL allows non-grouped columns that depend on a grouped primary key).",
+      "count(*) counts rows; count(col) skips NULLs; count(DISTINCT col) counts unique values (and can be expensive).",
+      "The planner aggregates with a HashAggregate (hash table per group) or GroupAggregate (on sorted input); big group counts can spill to disk (work_mem).",
+      "avg on integers returns numeric; sum of bigint returns numeric, so overflow isn't silent.",
+      "GROUPING SETS, ROLLUP and CUBE produce subtotals and grand totals in one query."
+     ],
+     "code": "SELECT date_trunc('month', created_at) AS month,\n       count(*)                                        AS orders,\n       count(*) FILTER (WHERE status = 'CANCELLED')    AS cancelled,\n       sum(total_minor) / 100.0                        AS revenue\nFROM orders\nWHERE created_at >= '2026-01-01'\nGROUP BY 1\nHAVING sum(total_minor) > 1000000\nORDER BY 1;\n\n-- subtotals per status plus a grand total\nSELECT status, sum(total_minor) FROM orders GROUP BY ROLLUP (status);",
+     "pitfalls": [
+      "Filtering groups in WHERE (aggregates aren't allowed there).",
+      "count(col) when you meant count(*).",
+      "Several queries where one FILTER-based query would do."
+     ],
+     "quiz": [
+      {
+       "q": "Where do you filter on sum(total) > 1000?",
+       "right": "HAVING",
+       "wrong": [
+        "WHERE",
+        "ORDER BY",
+        "LIMIT"
+       ],
+       "why": "Aggregates exist only after grouping."
+      },
+      {
+       "q": "count(email) on a column with NULLs counts…",
+       "right": "Only non-NULL values",
+       "wrong": [
+        "All rows",
+        "Only NULLs",
+        "Distinct values"
+       ],
+       "why": "count(*) counts rows; count(col) skips NULLs."
+      }
+     ],
+     "lang": "sql"
+    },
+    {
+     "id": "sql-modify",
+     "title": "INSERT, UPDATE, DELETE and upserts",
+     "simple": "Adding a new card to the box, correcting an existing card, or pulling one out, and an 'add it, or update it if it's already there' card for when you're not sure.",
+     "pro": "INSERT adds rows, UPDATE changes them, DELETE removes them; RETURNING gives back the affected rows. INSERT ... ON CONFLICT (key) DO UPDATE / DO NOTHING is PostgreSQL's atomic upsert. MERGE (PostgreSQL 15+) handles more complex insert/update/delete logic.",
+     "inside": [
+      "In PostgreSQL an UPDATE writes a new row version and marks the old one dead (MVCC); heavy updates create bloat that VACUUM cleans.",
+      "UPDATE without WHERE changes every row; run it inside a transaction and check the row count first.",
+      "ON CONFLICT needs a unique index or constraint matching the conflict target; EXCLUDED refers to the row you tried to insert.",
+      "Multi-row INSERT or COPY is far faster than one INSERT per row (fewer round trips and commits).",
+      "Atomic updates (SET stock = stock - 1 WHERE id = $1 AND stock > 0) avoid read-modify-write races without explicit locks."
+     ],
+     "code": "INSERT INTO orders (customer_id, total_minor) VALUES ($1, $2) RETURNING id, created_at;\n\n-- upsert a daily counter atomically\nINSERT INTO page_views (page, day, views) VALUES ('/home', current_date, 1)\nON CONFLICT (page, day) DO UPDATE SET views = page_views.views + EXCLUDED.views;\n\n-- decrement stock only if available: no race, no lock juggling\nUPDATE stock SET available = available - 1\nWHERE sku = $1 AND available > 0\nRETURNING available;          -- zero rows = sold out\n\nBEGIN;\nDELETE FROM carts WHERE updated_at < now() - interval '30 days';   -- check the count, then\nCOMMIT;",
+     "pitfalls": [
+      "UPDATE/DELETE without WHERE.",
+      "SELECT then UPDATE for counters (lost updates).",
+      "Row-by-row inserts in a loop for bulk loads."
+     ],
+     "quiz": [
+      {
+       "q": "What does ON CONFLICT require?",
+       "right": "A unique index or constraint on the conflict columns",
+       "wrong": [
+        "A foreign key",
+        "A trigger",
+        "A serial column"
+       ],
+       "why": "The database detects the conflict through that index."
+      },
+      {
+       "q": "Why is UPDATE ... SET n = n - 1 WHERE n > 0 safe under concurrency?",
+       "right": "The check and change happen atomically on the row",
+       "wrong": [
+        "It uses a table lock",
+        "It's read-only",
+        "PostgreSQL retries it"
+       ],
+       "why": "Concurrent updates to the same row are serialised by the row lock."
+      }
+     ],
+     "lang": "sql"
+    }
+   ]
+  },
+  {
+   "id": "sql-design",
+   "level": "BEGINNER",
+   "title": "Designing schemas",
+   "emoji": "📐",
+   "blurb": "Normalisation, constraints and picking the right types.",
+   "topics": [
+    {
+     "id": "sql-normalize",
+     "title": "Normalisation without the jargon",
+     "simple": "Writing a customer's address once in the address book, not on every order slip. If they move, you change one line, not a thousand slips.",
+     "pro": "Normalisation removes redundancy so each fact lives in one place: 1NF (atomic values, no repeating groups), 2NF (no partial dependency on part of a composite key), 3NF (no non-key column depends on another non-key column). Denormalise deliberately for read performance, and keep it consistent.",
+     "inside": [
+      "Redundant copies drift apart: update anomalies are the real cost of a non-normalised schema.",
+      "Some 'duplication' is correct history: an order line's price at purchase time must not change when the catalogue price does.",
+      "Many-to-many relationships need a join table (order_lines, student_courses) with its own keys.",
+      "Read-heavy systems often add denormalised read models (materialised views, search indexes, caches) fed from the normalised source of truth.",
+      "Comma-separated values in one column ('tag1,tag2') break 1NF; use a child table or an array/JSONB column with proper indexing."
+     ],
+     "code": "-- not normalised: customer details repeated on every order\n-- orders(id, customer_name, customer_email, customer_city, items_csv, ...)\n\nCREATE TABLE products (sku text PRIMARY KEY, name text NOT NULL, price_minor bigint NOT NULL);\n\nCREATE TABLE order_lines (\n    order_id         bigint REFERENCES orders(id) ON DELETE CASCADE,\n    sku              text   REFERENCES products(sku),\n    qty              int    NOT NULL CHECK (qty > 0),\n    unit_price_minor bigint NOT NULL,        -- price at purchase time: deliberate copy\n    PRIMARY KEY (order_id, sku)\n);",
+     "pitfalls": [
+      "Comma-separated lists in a column.",
+      "Copying mutable data (like a customer's current address) everywhere.",
+      "Over-normalising lookup values that never change into dozens of tiny tables."
+     ],
+     "quiz": [
+      {
+       "q": "Why store unit_price on order_lines even though products has a price?",
+       "right": "It records the price at purchase time, which must not change",
+       "wrong": [
+        "It's a normalisation error",
+        "Joins are slow",
+        "Prices are secret"
+       ],
+       "why": "Historical facts are not redundancy."
+      },
+      {
+       "q": "How do you model orders containing many products?",
+       "right": "A join table such as order_lines",
+       "wrong": [
+        "A comma-separated column",
+        "One column per product",
+        "A product_id array without constraints"
+       ],
+       "why": "The join table holds the relationship and its attributes."
+      }
+     ],
+     "lang": "sql"
+    },
+    {
+     "id": "sql-constraints",
+     "title": "Constraints: let the database guard the data",
+     "simple": "Rules painted on the floor of a warehouse: no forklifts in the walking lane, no pallet without a label. Everyone follows them, even the new temp worker who never read the manual.",
+     "pro": "NOT NULL, UNIQUE, PRIMARY KEY, FOREIGN KEY, CHECK and EXCLUDE constraints are enforced by the database for every writer: your service, a script, a migration, a future team. Application validation is for friendly messages; constraints are the guarantee.",
+     "inside": [
+      "Unique constraints are backed by unique indexes; partial unique indexes enforce rules like 'one active subscription per user'.",
+      "Foreign keys take light locks on the referenced row during inserts, and ON DELETE CASCADE / RESTRICT / SET NULL define what happens to children.",
+      "EXCLUDE constraints (with btree_gist) prevent overlapping ranges, e.g. double-booking a room.",
+      "Constraints can be added NOT VALID first and validated later, avoiding long locks on big tables.",
+      "Without constraints, concurrent requests will eventually create duplicates that 'check then insert' logic can't prevent."
+     ],
+     "code": "ALTER TABLE users ADD CONSTRAINT users_email_unique UNIQUE (email);\nALTER TABLE orders ADD CONSTRAINT total_non_negative CHECK (total_minor >= 0);\n\n-- one active subscription per user (partial unique index)\nCREATE UNIQUE INDEX one_active_sub ON subscriptions (user_id) WHERE status = 'ACTIVE';\n\n-- no overlapping bookings for the same room\nCREATE EXTENSION IF NOT EXISTS btree_gist;\nALTER TABLE bookings ADD CONSTRAINT no_double_booking\n    EXCLUDE USING gist (room_id WITH =, tstzrange(starts_at, ends_at) WITH &&);\n\n-- big table: add without a long lock, validate later\nALTER TABLE orders ADD CONSTRAINT orders_customer_fk FOREIGN KEY (customer_id) REFERENCES customers(id) NOT VALID;\nALTER TABLE orders VALIDATE CONSTRAINT orders_customer_fk;",
+     "pitfalls": [
+      "Enforcing uniqueness only in application code.",
+      "Nullable columns that are never meant to be null.",
+      "Adding a validated constraint to a huge table in one locking step."
+     ],
+     "quiz": [
+      {
+       "q": "Two requests check 'email not taken' and both insert. What stops the duplicate?",
+       "right": "A unique constraint",
+       "wrong": [
+        "The application check",
+        "A SELECT before INSERT",
+        "Nothing can"
+       ],
+       "why": "Only the database sees both transactions."
+      },
+      {
+       "q": "How do you allow only one ACTIVE subscription per user?",
+       "right": "A partial unique index WHERE status = 'ACTIVE'",
+       "wrong": [
+        "A CHECK constraint",
+        "A trigger that sleeps",
+        "A foreign key"
+       ],
+       "why": "Uniqueness applies only to rows matching the predicate."
+      }
+     ],
+     "lang": "sql"
+    },
+    {
+     "id": "sql-types",
+     "title": "Choosing column types",
+     "simple": "Using the right container in a kitchen: a measuring jug for milk, a scale for flour, a clock for timing. Measuring flour in a jug 'works' until the cake fails.",
+     "pro": "Pick types that make invalid data impossible: bigint for ids and counts, numeric or integer minor units for money, timestamptz for moments in time, date for calendar days, text with CHECKs for strings, boolean, uuid, enum-like text with constraints, and jsonb for truly flexible attributes.",
+     "inside": [
+      "timestamptz stores a UTC instant and converts to the session's time zone on display; timestamp (without time zone) stores a wall-clock time with no zone, so it's ambiguous for events.",
+      "float/double are binary approximations: never for money. numeric is exact but slower; integer cents are fast and exact.",
+      "In PostgreSQL varchar(n) and text perform the same; use text plus a CHECK if you need a limit.",
+      "jsonb is parsed and stored in binary form, supports GIN indexes and containment queries; json keeps the raw text (and duplicates).",
+      "Native ENUM types are hard to change (no removing values); a text column with a CHECK or a lookup table is easier to evolve."
+     ],
+     "code": "CREATE TABLE payments (\n    id          uuid        PRIMARY KEY,             -- e.g. UUIDv7 generated by the app\n    order_id    bigint      NOT NULL REFERENCES orders(id),\n    amount      numeric(12,2) NOT NULL CHECK (amount > 0),\n    currency    char(3)     NOT NULL CHECK (currency ~ '^[A-Z]{3}$'),\n    status      text        NOT NULL CHECK (status IN ('PENDING','SUCCEEDED','FAILED')),\n    paid_at     timestamptz,                          -- an instant\n    settle_on   date,                                 -- a calendar day\n    metadata    jsonb       NOT NULL DEFAULT '{}'\n);\n\nSELECT 0.1::float8 + 0.2::float8;     -- 0.30000000000000004\nSELECT 0.1::numeric + 0.2::numeric;   -- 0.3",
+     "pitfalls": [
+      "timestamp without time zone for events.",
+      "float for money.",
+      "jsonb for data that has a fixed structure and needs constraints."
+     ],
+     "quiz": [
+      {
+       "q": "Which type should store 'when the payment happened'?",
+       "right": "timestamptz",
+       "wrong": [
+        "timestamp",
+        "date",
+        "text"
+       ],
+       "why": "It represents an unambiguous instant."
+      },
+      {
+       "q": "Why not use double precision for prices?",
+       "right": "It can't represent decimal amounts exactly",
+       "wrong": [
+        "It's too large",
+        "It can't be indexed",
+        "It's deprecated"
+       ],
+       "why": "Use numeric or integer minor units."
+      }
+     ],
+     "lang": "sql"
+    }
+   ]
+  },
+  {
+   "id": "sql-querying",
+   "level": "INTERMEDIATE",
+   "title": "Querying well",
+   "emoji": "🔎",
+   "blurb": "Subqueries, CTEs, window functions, NULL logic and views.",
+   "topics": [
+    {
+     "id": "sql-cte",
+     "title": "Subqueries and CTEs",
+     "simple": "Solving a big question in steps on scrap paper: first list this month's top customers, then use that list to answer the real question. A CTE gives each scrap a name.",
+     "pro": "Subqueries nest a query inside another (in WHERE, FROM or SELECT). Common table expressions (WITH name AS (...)) name intermediate results to make queries readable; WITH RECURSIVE walks hierarchies and graphs. EXISTS checks for presence without fetching rows.",
+     "inside": [
+      "Since PostgreSQL 12, simple non-recursive CTEs referenced once are inlined into the main query, so they optimise like subqueries; add MATERIALIZED to force computing them once.",
+      "A correlated subquery runs conceptually per outer row; the planner often turns EXISTS/IN into semi-joins, but a correlated subquery in SELECT can still execute once per row.",
+      "NOT IN with a subquery that can return NULL returns no rows at all; prefer NOT EXISTS.",
+      "Recursive CTEs have an anchor part and a recursive part joined by UNION (ALL); add a depth limit or cycle detection (CYCLE clause) for graphs.",
+      "Data-modifying CTEs (WITH moved AS (DELETE ... RETURNING *) INSERT INTO archive SELECT * FROM moved) do multi-step changes atomically."
+     ],
+     "code": "WITH top_customers AS (\n    SELECT customer_id, sum(total_minor) AS spent\n    FROM orders\n    WHERE created_at >= date_trunc('month', now())\n    GROUP BY customer_id\n    ORDER BY spent DESC\n    LIMIT 10\n)\nSELECT c.name, t.spent / 100.0 AS spent\nFROM top_customers t JOIN customers c ON c.id = t.customer_id;\n\n-- an org chart, top-down\nWITH RECURSIVE chain AS (\n    SELECT id, name, manager_id, 1 AS depth FROM employees WHERE manager_id IS NULL\n    UNION ALL\n    SELECT e.id, e.name, e.manager_id, c.depth + 1\n    FROM employees e JOIN chain c ON e.manager_id = c.id\n    WHERE c.depth < 20\n)\nSELECT * FROM chain;\n\n-- archive in one statement\nWITH moved AS (DELETE FROM orders WHERE created_at < '2020-01-01' RETURNING *)\nINSERT INTO orders_archive SELECT * FROM moved;",
+     "pitfalls": [
+      "NOT IN (subquery) when the subquery can contain NULL.",
+      "Recursive CTEs without a depth limit on cyclic data.",
+      "Giant single queries nobody can read when CTEs would name the steps."
+     ],
+     "quiz": [
+      {
+       "q": "Why is NOT IN (SELECT x ...) risky?",
+       "right": "One NULL in the subquery makes it return no rows",
+       "wrong": [
+        "It's always slower",
+        "It can't use indexes",
+        "It's not standard SQL"
+       ],
+       "why": "x NOT IN (1, NULL) is unknown, never true."
+      },
+      {
+       "q": "What does WITH RECURSIVE allow?",
+       "right": "Walking hierarchies and graphs",
+       "wrong": [
+        "Recursion in stored procedures only",
+        "Faster aggregates",
+        "Parallel queries"
+       ],
+       "why": "An anchor query plus a recursive step."
+      }
+     ],
+     "lang": "sql"
+    },
+    {
+     "id": "sql-window",
+     "title": "Window functions",
+     "simple": "A running total in a bank passbook: each line shows its own amount plus the balance so far. You keep every line; you just add a calculation that looks at its neighbours.",
+     "pro": "Window functions compute over a set of related rows (the window) without collapsing them like GROUP BY. OVER (PARTITION BY ... ORDER BY ... frame) defines the window. Common ones: row_number, rank, dense_rank, lag, lead, sum/avg over, first_value, ntile.",
+     "inside": [
+      "Window functions run after WHERE, GROUP BY and HAVING, so to filter on them (e.g. row_number = 1) wrap the query in a subquery or CTE (or use QUALIFY in databases that support it).",
+      "The default frame with ORDER BY is RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW, so ties are included together; use ROWS for strict row-by-row running totals.",
+      "'Latest row per group' is a classic: row_number() OVER (PARTITION BY customer ORDER BY created_at DESC) = 1. In PostgreSQL, DISTINCT ON is a fast alternative.",
+      "An index matching PARTITION BY + ORDER BY lets the planner avoid a sort.",
+      "lag/lead compare a row with the previous/next one: day-over-day change, gaps in sequences, session detection."
+     ],
+     "code": "-- each customer's latest order\nSELECT * FROM (\n    SELECT o.*, row_number() OVER (PARTITION BY customer_id ORDER BY created_at DESC) AS rn\n    FROM orders o\n) t WHERE rn = 1;\n\n-- PostgreSQL shortcut\nSELECT DISTINCT ON (customer_id) * FROM orders ORDER BY customer_id, created_at DESC;\n\n-- running total and change from the previous day\nSELECT day,\n       revenue,\n       sum(revenue) OVER (ORDER BY day ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS running,\n       revenue - lag(revenue) OVER (ORDER BY day) AS change\nFROM daily_revenue;",
+     "pitfalls": [
+      "Trying WHERE row_number() ... = 1 directly.",
+      "Forgetting the default RANGE frame includes ties.",
+      "Self-joins for 'previous row' instead of lag()."
+     ],
+     "quiz": [
+      {
+       "q": "How is a window function different from GROUP BY?",
+       "right": "It keeps every row and adds a computed column",
+       "wrong": [
+        "It removes duplicates",
+        "It's faster always",
+        "It only works on numbers"
+       ],
+       "why": "GROUP BY collapses rows; windows don't."
+      },
+      {
+       "q": "How do you keep only the newest row per customer with row_number()?",
+       "right": "Compute it in a subquery, then filter rn = 1 outside",
+       "wrong": [
+        "WHERE row_number() = 1",
+        "HAVING row_number() = 1",
+        "LIMIT 1 per group"
+       ],
+       "why": "Window functions run after WHERE."
+      }
+     ],
+     "lang": "sql"
+    },
+    {
+     "id": "sql-nulls",
+     "title": "NULL and three-valued logic",
+     "simple": "NULL is a blank on a form: not zero, not empty, just 'unknown'. If someone's age is blank, is it over 18? You can't say yes or no; the answer is 'unknown' too.",
+     "pro": "SQL uses three-valued logic: TRUE, FALSE, UNKNOWN. Any comparison with NULL is UNKNOWN, and WHERE keeps only TRUE rows. Use IS NULL / IS NOT NULL, IS DISTINCT FROM for null-safe comparison, and COALESCE to substitute defaults.",
+     "inside": [
+      "NULL = NULL is UNKNOWN, not TRUE; two NULLs are not equal. That's why UNIQUE allows several NULLs (unless declared NULLS NOT DISTINCT in PostgreSQL 15+).",
+      "Aggregates ignore NULLs (except count(*)); avg of (10, NULL) is 10, not 5.",
+      "NOT (x = 1) doesn't return rows where x is NULL, which surprises people filtering 'everything except'.",
+      "ORDER BY puts NULLs last ascending in PostgreSQL by default; NULLS FIRST/LAST makes it explicit.",
+      "Prefer NOT NULL with sensible defaults; every nullable column doubles the cases your code must handle."
+     ],
+     "code": "SELECT * FROM users WHERE middle_name = NULL;       -- returns nothing, ever\nSELECT * FROM users WHERE middle_name IS NULL;      -- correct\n\n-- 'every order not marked VIP', including those with no flag\nSELECT * FROM orders WHERE flag IS DISTINCT FROM 'VIP';\n\nSELECT coalesce(nickname, name) AS display FROM users;\n\nSELECT avg(x) FROM (VALUES (10), (NULL)) t(x);       -- 10, not 5\n\nCREATE TABLE devices (serial text UNIQUE NULLS NOT DISTINCT);   -- PG15+: only one NULL allowed",
+     "pitfalls": [
+      "Comparing with = NULL.",
+      "Expecting NOT (x = 'a') to include NULLs.",
+      "Nullable columns by default."
+     ],
+     "quiz": [
+      {
+       "q": "What is NULL = NULL in SQL?",
+       "right": "UNKNOWN",
+       "wrong": [
+        "TRUE",
+        "FALSE",
+        "An error"
+       ],
+       "why": "Use IS NULL or IS NOT DISTINCT FROM."
+      },
+      {
+       "q": "avg() over the values 10 and NULL is…",
+       "right": "10",
+       "wrong": [
+        "5",
+        "NULL",
+        "An error"
+       ],
+       "why": "Aggregates skip NULLs."
+      }
+     ],
+     "lang": "sql"
+    },
+    {
+     "id": "sql-views",
+     "title": "Views and materialized views",
+     "simple": "A view is a saved question you can ask again any time. A materialized view is the answer written on a whiteboard: instant to read, but someone has to refresh it.",
+     "pro": "A view is a stored query, expanded into the calling query at plan time; it simplifies access and can restrict columns or rows. A materialized view stores the result physically, so reads are fast, and REFRESH MATERIALIZED VIEW recomputes it.",
+     "inside": [
+      "Views add no storage and no speed by themselves; the planner inlines them like a subquery.",
+      "Simple views are automatically updatable; security_barrier views and row-level security help when views restrict access.",
+      "REFRESH MATERIALIZED VIEW locks out readers; REFRESH ... CONCURRENTLY doesn't, but needs a unique index on the view.",
+      "Materialized views are snapshots: their data is only as fresh as the last refresh (often scheduled).",
+      "For constantly fresh aggregates, maintain summary tables incrementally (triggers or application events) or use extensions such as pg_ivm or TimescaleDB continuous aggregates."
+     ],
+     "code": "CREATE VIEW active_customers AS\nSELECT id, name, email FROM customers WHERE deleted_at IS NULL;\n\nCREATE MATERIALIZED VIEW daily_revenue AS\nSELECT date_trunc('day', created_at)::date AS day, sum(total_minor) AS revenue_minor\nFROM orders WHERE status = 'PAID'\nGROUP BY 1;\n\nCREATE UNIQUE INDEX ON daily_revenue (day);              -- required for CONCURRENTLY\nREFRESH MATERIALIZED VIEW CONCURRENTLY daily_revenue;    -- readers aren't blocked",
+     "pitfalls": [
+      "Expecting a plain view to be faster.",
+      "Serving stale materialized data without telling users.",
+      "REFRESH without CONCURRENTLY on a view users read all day."
+     ],
+     "quiz": [
+      {
+       "q": "Does a normal view store data?",
+       "right": "No, it's a stored query",
+       "wrong": [
+        "Yes, a copy",
+        "Only the first 1000 rows",
+        "Only indexes"
+       ],
+       "why": "It's expanded into each query that uses it."
+      },
+      {
+       "q": "What does REFRESH ... CONCURRENTLY need?",
+       "right": "A unique index on the materialized view",
+       "wrong": [
+        "A primary key on every base table",
+        "Superuser rights",
+        "A trigger"
+       ],
+       "why": "It diffs old and new rows by that key."
+      }
+     ],
+     "lang": "sql"
+    }
+   ]
+  },
+  {
+   "id": "sql-indexes",
+   "level": "INTERMEDIATE",
+   "title": "Indexes and query plans",
+   "emoji": "📇",
+   "blurb": "How B-trees work, the index types and reading EXPLAIN.",
+   "topics": [
+    {
+     "id": "sql-btree",
+     "title": "How a B-tree index works",
+     "simple": "The index at the back of a book: sorted words with page numbers. You don't read the whole book; you jump to 'P', then 'Postgres', then go straight to page 212.",
+     "pro": "A B-tree index keeps keys sorted in a balanced tree of pages: a root, internal pages and leaf pages holding (key, row pointer) entries, with leaves linked for range scans. Lookups, ranges and ORDER BY on the key take O(log n) page reads, typically 3–4 even for millions of rows.",
+     "inside": [
+      "Each 8 KB page holds hundreds of keys, so the tree is very shallow; the top levels are almost always in memory.",
+      "Leaf entries point to the heap row (TID: page + offset). The database still visits the heap to check visibility, unless the visibility map lets an index-only scan skip it.",
+      "Indexes speed up reads but slow down writes: every INSERT/UPDATE of an indexed column updates every relevant index (HOT updates avoid this when no indexed column changes and the page has room).",
+      "Low-selectivity predicates (status = 'ACTIVE' matching 90% of rows) won't use an index; a sequential scan is cheaper.",
+      "Functions on the column (WHERE lower(email) = ...) can't use a plain index on email; create an expression index."
+     ],
+     "code": "CREATE INDEX orders_created_idx ON orders (created_at);\n\nEXPLAIN SELECT * FROM orders WHERE created_at >= '2026-12-01' ORDER BY created_at LIMIT 50;\n--  Limit\n--    ->  Index Scan using orders_created_idx on orders\n--          Index Cond: (created_at >= '2026-12-01')\n\n-- this can't use orders_created_idx\nSELECT * FROM orders WHERE date(created_at) = '2026-12-01';\n-- rewrite as a range instead\nSELECT * FROM orders WHERE created_at >= '2026-12-01' AND created_at < '2026-12-02';",
+     "pitfalls": [
+      "Indexing every column 'just in case' (writes slow down, storage grows).",
+      "Wrapping indexed columns in functions in WHERE.",
+      "Expecting an index to help when most rows match."
+     ],
+     "quiz": [
+      {
+       "q": "Roughly how many page reads does a B-tree lookup need on 10 million rows?",
+       "right": "3–4",
+       "wrong": [
+        "About 10 million",
+        "About 1000",
+        "Exactly 1"
+       ],
+       "why": "Each page holds hundreds of keys, so the tree is shallow."
+      },
+      {
+       "q": "Why might the planner ignore an index on status?",
+       "right": "Most rows match, so a sequential scan is cheaper",
+       "wrong": [
+        "Indexes only work on numbers",
+        "Status is a reserved word",
+        "The index is always corrupted"
+       ],
+       "why": "Random heap access for most of the table costs more than reading it straight."
+      }
+     ],
+     "picture": "           [ root: 100 | 500 ]\n          /          |          \\\n   [10|40|70]   [200|300|400]   [600|800]\n      │ leaves linked ↔ ↔ ↔ for range scans\n   key → (page, offset) in the table heap",
+     "lang": "sql"
+    },
+    {
+     "id": "sql-index-kinds",
+     "title": "Composite, partial, covering and other indexes",
+     "simple": "A phone book sorted by surname then first name: great for 'Sharma, Asha', useless for 'everyone called Asha'. Column order in a composite index matters the same way.",
+     "pro": "Composite indexes serve queries filtering on a leftmost prefix of their columns. Partial indexes cover only rows matching a WHERE. Covering indexes (INCLUDE) add columns so index-only scans can answer queries. Expression indexes index a computed value. GIN (arrays, jsonb, full text), GiST (ranges, geometry), BRIN (huge naturally ordered tables) and hash cover other needs.",
+     "inside": [
+      "Order composite columns by usage: equality columns first, then the range or sort column: (customer_id, created_at) serves WHERE customer_id = ? ORDER BY created_at.",
+      "A partial index on WHERE status = 'PENDING' stays tiny when pending rows are few, and is perfect for job queues.",
+      "INCLUDE columns are stored only in leaves; they don't affect ordering but enable index-only scans.",
+      "GIN indexes map each element (word, array value, JSON key) to rows; great for @> containment and full-text search, slower to update.",
+      "BRIN stores min/max per block range: a few KB for a huge append-only table where values correlate with physical order (timestamps)."
+     ],
+     "code": "CREATE INDEX orders_customer_created ON orders (customer_id, created_at DESC) INCLUDE (status, total_minor);\n-- serves: WHERE customer_id = $1 ORDER BY created_at DESC LIMIT 20   (index-only if visible)\n\nCREATE INDEX jobs_pending ON jobs (run_at) WHERE status = 'PENDING';\n\nCREATE INDEX users_email_lower ON users (lower(email));\nSELECT * FROM users WHERE lower(email) = lower($1);\n\nCREATE INDEX products_attrs ON products USING gin (attrs jsonb_path_ops);\nSELECT * FROM products WHERE attrs @> '{\"color\": \"blue\"}';\n\nCREATE INDEX events_time_brin ON events USING brin (created_at);\n\nCREATE INDEX CONCURRENTLY orders_status_idx ON orders (status);   -- no write lock in production",
+     "pitfalls": [
+      "(created_at, customer_id) when queries filter by customer first.",
+      "CREATE INDEX without CONCURRENTLY on a busy production table (blocks writes).",
+      "Duplicate or unused indexes (check pg_stat_user_indexes)."
+     ],
+     "quiz": [
+      {
+       "q": "An index on (customer_id, created_at) helps which query?",
+       "right": "WHERE customer_id = ? ORDER BY created_at",
+       "wrong": [
+        "WHERE created_at > ? alone, efficiently",
+        "WHERE status = ?",
+        "ORDER BY total"
+       ],
+       "why": "Queries must use the leftmost column(s)."
+      },
+      {
+       "q": "Which index type suits jsonb containment (@>) queries?",
+       "right": "GIN",
+       "wrong": [
+        "B-tree",
+        "BRIN",
+        "Hash"
+       ],
+       "why": "GIN indexes each key/value inside the document."
+      }
+     ],
+     "lang": "sql"
+    },
+    {
+     "id": "sql-explain",
+     "title": "Reading EXPLAIN ANALYZE",
+     "simple": "A delivery driver's logbook for one trip: which roads were taken, how long each took, and how many parcels were expected versus actually delivered. Big gaps between expected and actual explain the delays.",
+     "pro": "EXPLAIN shows the planner's chosen plan with estimated costs and rows; EXPLAIN (ANALYZE, BUFFERS) runs the query and adds actual times, actual rows, loops and pages read. Read the tree from the innermost nodes outward, and look for big estimate-vs-actual differences, sequential scans on large tables, sorts and hashes spilling to disk, and nested loops with many iterations.",
+     "inside": [
+      "cost=startup..total is in arbitrary planner units; rows= is the estimate. 'actual time' is per loop in ms, multiplied by loops for the total.",
+      "Wrong estimates usually mean stale or missing statistics (ANALYZE), correlated columns (CREATE STATISTICS) or functions the planner can't see into.",
+      "Buffers: shared hit (from memory) vs read (from disk or OS cache) shows I/O cost.",
+      "'Sort Method: external merge Disk' or 'Batches: 4' on a hash means work_mem was too small for that operation.",
+      "EXPLAIN ANALYZE actually executes the statement: wrap INSERT/UPDATE/DELETE in BEGIN ... ROLLBACK."
+     ],
+     "code": "EXPLAIN (ANALYZE, BUFFERS)\nSELECT c.name, count(*) FROM orders o JOIN customers c ON c.id = o.customer_id\nWHERE o.created_at >= now() - interval '7 days'\nGROUP BY c.name;\n\n-- HashAggregate  (cost=1834..1846 rows=1200) (actual time=41.2..41.9 rows=1180 loops=1)\n--   ->  Hash Join  (actual time=3.1..35.0 rows=48210 loops=1)\n--         Hash Cond: (o.customer_id = c.id)\n--         ->  Index Scan using orders_created_idx on orders o (rows=48210)\n--         ->  Hash  ->  Seq Scan on customers c (rows=90000)\n--   Buffers: shared hit=5120 read=210\n-- Planning Time: 0.4 ms   Execution Time: 42.6 ms\n\nBEGIN; EXPLAIN ANALYZE DELETE FROM carts WHERE updated_at < now() - interval '90 days'; ROLLBACK;",
+     "pitfalls": [
+      "Reading costs as milliseconds.",
+      "Running EXPLAIN ANALYZE on a DELETE without a rollback.",
+      "Ignoring 10x+ gaps between estimated and actual rows."
+     ],
+     "quiz": [
+      {
+       "q": "Estimated rows=10, actual rows=500000. First thing to check?",
+       "right": "Table statistics (run ANALYZE) and correlated columns",
+       "wrong": [
+        "Add more RAM",
+        "Rewrite in Java",
+        "Drop all indexes"
+       ],
+       "why": "Bad estimates lead to bad plan choices."
+      },
+      {
+       "q": "What does EXPLAIN ANALYZE do that EXPLAIN doesn't?",
+       "right": "Runs the query and reports actual times and rows",
+       "wrong": [
+        "Rewrites the query",
+        "Creates missing indexes",
+        "Shows the SQL text"
+       ],
+       "why": "So be careful with data-changing statements."
+      }
+     ],
+     "lang": "sql"
+    }
+   ]
+  },
+  {
+   "id": "sql-tx",
+   "level": "ADVANCED",
+   "title": "Transactions and concurrency",
+   "emoji": "🔒",
+   "blurb": "ACID, MVCC, isolation levels and locks.",
+   "topics": [
+    {
+     "id": "sql-acid",
+     "title": "ACID transactions",
+     "simple": "A bank transfer slip that is either processed completely or torn up, never half done; that follows the bank's rules; that isn't mixed up with other people's slips; and that survives even if the lights go out right after the stamp.",
+     "pro": "ACID: Atomicity (all or nothing), Consistency (constraints hold after each transaction), Isolation (concurrent transactions don't see each other's partial work, to a degree set by the isolation level), Durability (committed data survives crashes, thanks to the write-ahead log).",
+     "inside": [
+      "Atomicity in PostgreSQL comes from MVCC: uncommitted row versions are simply invisible, and a rollback just marks the transaction aborted.",
+      "Durability comes from WAL: the commit returns only after the WAL record is flushed to disk (synchronous_commit = on).",
+      "Every statement outside an explicit BEGIN runs in its own transaction (autocommit).",
+      "Long-running transactions hold back VACUUM (dead rows can't be removed while an old snapshot might need them) and hold locks; keep them short.",
+      "Savepoints let you roll back part of a transaction (ORMs use them for nested transactions)."
+     ],
+     "code": "BEGIN;\nUPDATE accounts SET balance_minor = balance_minor - 50000 WHERE id = 1;\nUPDATE accounts SET balance_minor = balance_minor + 50000 WHERE id = 2;\n-- a CHECK (balance_minor >= 0) violation here aborts both updates\nCOMMIT;\n\nBEGIN;\nINSERT INTO orders (customer_id, total_minor) VALUES (42, 1999);\nSAVEPOINT before_coupon;\nUPDATE coupons SET used = true WHERE code = 'DIWALI';   -- fails or isn't wanted\nROLLBACK TO SAVEPOINT before_coupon;                     -- the order stays\nCOMMIT;\n\n-- find long-running transactions\nSELECT pid, now() - xact_start AS age, state, query FROM pg_stat_activity\nWHERE xact_start IS NOT NULL ORDER BY age DESC LIMIT 5;",
+     "pitfalls": [
+      "Transactions held open while waiting for HTTP calls or user input.",
+      "Assuming each statement in a script is atomic as a whole without BEGIN.",
+      "Turning off synchronous_commit without understanding the data-loss window."
+     ],
+     "quiz": [
+      {
+       "q": "Which part of ACID does the write-ahead log mainly provide?",
+       "right": "Durability",
+       "wrong": [
+        "Isolation",
+        "Consistency",
+        "Atomicity only"
+       ],
+       "why": "Commits are flushed to the WAL before returning."
+      },
+      {
+       "q": "Why are very long transactions harmful in PostgreSQL?",
+       "right": "They hold locks and stop VACUUM removing dead rows",
+       "wrong": [
+        "They use more CPU",
+        "They can't be rolled back",
+        "They disable indexes"
+       ],
+       "why": "Old snapshots keep dead row versions alive."
+      }
+     ],
+     "lang": "sql"
+    },
+    {
+     "id": "sql-mvcc",
+     "title": "MVCC: how PostgreSQL lets readers and writers coexist",
+     "simple": "A shared document where every edit creates a new version instead of overwriting. Each reader sees the version that was current when they started, so nobody waits for anyone, and a cleaner later throws away versions no one can see any more.",
+     "pro": "PostgreSQL's multi-version concurrency control keeps several versions of a row. Each tuple has xmin (the creating transaction) and xmax (the deleting/updating one). A snapshot decides which versions are visible. Readers never block writers and writers never block readers; VACUUM removes dead versions.",
+     "inside": [
+      "UPDATE = mark the old tuple's xmax + insert a new tuple; DELETE = set xmax. The old version stays physically until VACUUM.",
+      "Snapshots list which transactions were in progress; a tuple is visible if xmin committed before the snapshot and xmax didn't.",
+      "Transaction ids are 32-bit; VACUUM 'freezes' old tuples to prevent wraparound, and autovacuum must keep up or the database eventually stops accepting writes to protect itself.",
+      "Bloat: frequent updates leave dead tuples and empty space; autovacuum reclaims space for reuse, but only VACUUM FULL or pg_repack shrinks the files.",
+      "HOT (heap-only tuple) updates keep the new version on the same page and skip index updates when no indexed column changed; fillfactor < 100 leaves room for them."
+     ],
+     "code": "SELECT xmin, xmax, ctid, * FROM accounts WHERE id = 1;\n--  xmin | xmax | ctid  | id | balance\n--  9001 |    0 | (0,1) |  1 |   500\nUPDATE accounts SET balance = 450 WHERE id = 1;\nSELECT xmin, xmax, ctid, * FROM accounts WHERE id = 1;\n--  9002 |    0 | (0,2) |  1 |   450      -- a new tuple; (0,1) is now dead\n\n-- who needs vacuuming?\nSELECT relname, n_dead_tup, last_autovacuum FROM pg_stat_user_tables ORDER BY n_dead_tup DESC LIMIT 5;\n\nALTER TABLE accounts SET (fillfactor = 85);   -- room on each page for HOT updates",
+     "pitfalls": [
+      "Disabling autovacuum.",
+      "Mass UPDATEs of every row without thinking about bloat.",
+      "Ignoring wraparound warnings in the logs."
+     ],
+     "quiz": [
+      {
+       "q": "What happens physically on an UPDATE in PostgreSQL?",
+       "right": "A new row version is written; the old one becomes dead",
+       "wrong": [
+        "The row is changed in place",
+        "The whole page is rewritten",
+        "The table is locked"
+       ],
+       "why": "That's MVCC; VACUUM cleans up later."
+      },
+      {
+       "q": "Do readers block writers in PostgreSQL?",
+       "right": "No",
+       "wrong": [
+        "Yes, always",
+        "Only in READ COMMITTED",
+        "Only on indexes"
+       ],
+       "why": "Readers use snapshots of older versions."
+      }
+     ],
+     "picture": "tuple v1  xmin=9001 xmax=9002  balance=500   ← visible to snapshots before 9002\ntuple v2  xmin=9002 xmax=0     balance=450   ← visible after 9002 commits\n                         VACUUM removes v1 once no snapshot needs it",
+     "lang": "sql"
+    },
+    {
+     "id": "sql-isolation",
+     "title": "Isolation levels and anomalies",
+     "simple": "Several people editing a shared booking sheet. The question is how much of each other's half-finished scribbles they may see, and whether two people can both grab 'the last seat' because each looked before the other wrote.",
+     "pro": "SQL defines READ UNCOMMITTED, READ COMMITTED, REPEATABLE READ and SERIALIZABLE by which anomalies they prevent (dirty reads, non-repeatable reads, phantoms, and more subtle ones like write skew). PostgreSQL's default is READ COMMITTED; REPEATABLE READ is snapshot isolation; SERIALIZABLE (SSI) detects dangerous patterns and aborts one transaction.",
+     "inside": [
+      "READ COMMITTED: each statement sees a fresh snapshot, so two SELECTs in one transaction can see different data.",
+      "REPEATABLE READ: the whole transaction uses one snapshot; concurrent updates to the same row fail with 'could not serialize access' and must be retried.",
+      "Write skew: two doctors both check 'at least one other doctor is on call', both go off call. Each read was consistent, the combined result breaks the rule; only SERIALIZABLE (or explicit locks) prevents it.",
+      "SERIALIZABLE transactions can fail with SQLSTATE 40001 at any statement or at commit; the application must retry the whole transaction.",
+      "PostgreSQL never shows dirty reads; READ UNCOMMITTED behaves like READ COMMITTED."
+     ],
+     "code": "-- transaction A                                     -- transaction B\nBEGIN ISOLATION LEVEL SERIALIZABLE;                  BEGIN ISOLATION LEVEL SERIALIZABLE;\nSELECT count(*) FROM on_call WHERE shift = 7;  -- 2  SELECT count(*) FROM on_call WHERE shift = 7;  -- 2\nDELETE FROM on_call WHERE doctor = 'A';              DELETE FROM on_call WHERE doctor = 'B';\nCOMMIT;   -- ok                                      COMMIT;   -- ERROR 40001: could not serialize access\n\n// application: retry the whole unit on 40001\nfor (int attempt = 1; ; attempt++) {\n    try { tx.run(); break; }\n    catch (SQLException e) { if (!\"40001\".equals(e.getSQLState()) || attempt == 3) throw e; }\n}",
+     "pitfalls": [
+      "Assuming the default level prevents write skew.",
+      "Using SERIALIZABLE without retry logic.",
+      "Reading in one statement and writing based on it later under READ COMMITTED without locks."
+     ],
+     "quiz": [
+      {
+       "q": "PostgreSQL's default isolation level is…",
+       "right": "READ COMMITTED",
+       "wrong": [
+        "SERIALIZABLE",
+        "REPEATABLE READ",
+        "READ UNCOMMITTED"
+       ],
+       "why": "Each statement gets a new snapshot."
+      },
+      {
+       "q": "What must an app do when a SERIALIZABLE transaction fails with 40001?",
+       "right": "Retry the whole transaction",
+       "wrong": [
+        "Ignore it",
+        "Retry only the last statement",
+        "Lower the isolation level and continue"
+       ],
+       "why": "Serialization failures are expected and safe to retry."
+      }
+     ],
+     "lang": "sql"
+    },
+    {
+     "id": "sql-locks",
+     "title": "Row locks, SKIP LOCKED and deadlocks",
+     "simple": "Putting your hand on a parcel before you pack it, so nobody else grabs it. SKIP LOCKED is walking past parcels someone else already has a hand on and taking the next free one.",
+     "pro": "Writes take row-level locks held until commit. SELECT ... FOR UPDATE locks rows you intend to change, preventing concurrent modification. FOR UPDATE SKIP LOCKED lets many workers pull different rows from a queue table without blocking each other. Deadlocks are detected and one transaction is aborted.",
+     "inside": [
+      "Row locks are stored in the tuple header (xmax plus flags), not in a big in-memory table, so locking millions of rows is possible but each one writes to its page.",
+      "FOR NO KEY UPDATE / FOR SHARE / FOR KEY SHARE are weaker modes; foreign-key checks take FOR KEY SHARE on the parent row.",
+      "DDL like ALTER TABLE takes an ACCESS EXCLUSIVE lock that queues behind running queries and blocks every new query behind it; set lock_timeout for migrations.",
+      "The deadlock detector runs after deadlock_timeout (1 s) and aborts one transaction; consistent lock ordering avoids deadlocks.",
+      "Advisory locks (pg_advisory_lock) give application-defined mutexes, e.g. 'only one instance runs this job'."
+     ],
+     "code": "-- job queue: many workers, no double processing, no blocking\nBEGIN;\nSELECT id, payload FROM jobs\nWHERE status = 'PENDING' AND run_at <= now()\nORDER BY run_at\nFOR UPDATE SKIP LOCKED\nLIMIT 10;\n-- process them, then\nUPDATE jobs SET status = 'DONE' WHERE id = ANY($1);\nCOMMIT;\n\n-- safe migrations: give up instead of blocking the whole table queue\nSET lock_timeout = '3s';\nALTER TABLE orders ADD COLUMN note text;\n\nSELECT pg_try_advisory_lock(42);   -- true for exactly one session",
+     "pitfalls": [
+      "Long transactions holding row locks while calling other services.",
+      "ALTER TABLE in production without lock_timeout.",
+      "Polling a queue table without SKIP LOCKED (workers block each other)."
+     ],
+     "quiz": [
+      {
+       "q": "What does FOR UPDATE SKIP LOCKED do?",
+       "right": "Locks available rows and skips rows already locked by others",
+       "wrong": [
+        "Skips all locks",
+        "Waits for every lock",
+        "Reads uncommitted data"
+       ],
+       "why": "Ideal for many workers sharing a queue table."
+      },
+      {
+       "q": "What happens when PostgreSQL detects a deadlock?",
+       "right": "It aborts one of the transactions",
+       "wrong": [
+        "Both wait forever",
+        "It restarts the server",
+        "It commits both"
+       ],
+       "why": "The other transaction can then proceed."
+      }
+     ],
+     "lang": "sql"
+    }
+   ]
+  },
+  {
+   "id": "sql-internals",
+   "level": "ADVANCED",
+   "title": "PostgreSQL internals",
+   "emoji": "🧠",
+   "blurb": "Pages, WAL, the planner and VACUUM.",
+   "topics": [
+    {
+     "id": "sql-storage",
+     "title": "Pages, the heap and TOAST",
+     "simple": "A filing cabinet of identical folders (pages). Each folder holds several cards (rows) and a small index on its cover. An oversized document doesn't fit, so it goes to a separate archive box with a note pointing to it (TOAST).",
+     "pro": "PostgreSQL stores each table as files of 8 KB pages. A page has a header, an array of line pointers, and tuples filled from the end. Values larger than about 2 KB are compressed and/or moved out of line to a TOAST table. The shared buffer cache keeps hot pages in memory.",
+     "inside": [
+      "A ctid (page, line pointer) is a row's physical address; it changes on UPDATE, so never use it as an id.",
+      "Each tuple has a ~23-byte header; narrow rows with many columns can be dominated by overhead, and column order affects alignment padding.",
+      "TOAST stores big text/jsonb/bytea out of line, so SELECT * fetching large columns costs more than you expect; select only what you need.",
+      "shared_buffers (often ~25% of RAM) is PostgreSQL's cache; the OS page cache holds more, so data is often read from memory twice removed from disk.",
+      "The visibility map marks all-visible pages (enabling index-only scans and faster VACUUM); the free space map tracks room for new tuples."
+     ],
+     "code": "SELECT pg_size_pretty(pg_relation_size('orders'))        AS heap,\n       pg_size_pretty(pg_indexes_size('orders'))          AS indexes,\n       pg_size_pretty(pg_total_relation_size('orders'))   AS total;\n\nSELECT ctid, id FROM orders LIMIT 3;   -- (0,1) (0,2) (0,3): page 0, slots 1..3\n\n-- cache hit ratio (aim for ~99% on OLTP)\nSELECT sum(heap_blks_hit) * 100.0 / nullif(sum(heap_blks_hit) + sum(heap_blks_read), 0) AS hit_pct\nFROM pg_statio_user_tables;",
+     "pitfalls": [
+      "SELECT * on tables with big jsonb/text columns.",
+      "Using ctid as a stable identifier.",
+      "Tiny shared_buffers left at defaults on a big server."
+     ],
+     "quiz": [
+      {
+       "q": "What is PostgreSQL's default page size?",
+       "right": "8 KB",
+       "wrong": [
+        "4 KB",
+        "64 KB",
+        "1 MB"
+       ],
+       "why": "Tables and indexes are made of 8 KB pages."
+      },
+      {
+       "q": "Where do very large column values go?",
+       "right": "Out of line into a TOAST table, often compressed",
+       "wrong": [
+        "They're truncated",
+        "Into the WAL only",
+        "Into a separate database"
+       ],
+       "why": "The main row keeps a pointer."
+      }
+     ],
+     "lang": "sql"
+    },
+    {
+     "id": "sql-wal",
+     "title": "WAL, checkpoints and crash recovery",
+     "simple": "A chef writing every order on a ticket spike before cooking it. If the kitchen catches fire, the next shift reads the tickets and knows exactly what was done, even if the plates on the counter were lost.",
+     "pro": "The write-ahead log records every change before data pages are written. On commit, PostgreSQL flushes WAL to disk (sequential, fast); modified pages are written later by the background writer and checkpoints. After a crash, recovery replays WAL from the last checkpoint. The same WAL drives replication and point-in-time recovery.",
+     "inside": [
+      "Writing WAL sequentially is far cheaper than writing random data pages on every commit; that's the core performance trick.",
+      "Checkpoints flush all dirty pages and mark a point from which recovery starts; frequent checkpoints mean more I/O, rare ones mean longer recovery. max_wal_size and checkpoint_timeout tune this.",
+      "full_page_writes logs the whole page after each checkpoint the first time it changes, protecting against torn pages.",
+      "Archiving WAL segments plus a base backup allows point-in-time recovery to any moment (pgBackRest, WAL-G).",
+      "synchronous_commit = off returns before the WAL flush: faster, with a small window of lost (but never corrupted) transactions after a crash."
+     ],
+     "code": "-- current WAL position and how much WAL a workload writes\nSELECT pg_current_wal_lsn();\nSELECT pg_size_pretty(pg_wal_lsn_diff(pg_current_wal_lsn(), '0/3000000')) AS written_since;\n\n-- postgresql.conf highlights\n-- wal_level = replica            # enough for streaming replication and PITR\n-- max_wal_size = 4GB             # fewer, smoother checkpoints\n-- checkpoint_completion_target = 0.9\n-- archive_mode = on\n-- archive_command = 'wal-g wal-push %p'\n\nSET synchronous_commit = off;      -- per transaction, e.g. for low-value logging inserts",
+     "pitfalls": [
+      "Turning fsync off in production (risks corruption, not just loss).",
+      "Backups without WAL archiving (no point-in-time recovery).",
+      "Checkpoints so frequent the disk is always busy."
+     ],
+     "quiz": [
+      {
+       "q": "Why does PostgreSQL write WAL before data pages?",
+       "right": "Sequential log writes are fast, and the log allows crash recovery",
+       "wrong": [
+        "To save disk space",
+        "To compress data",
+        "Because pages are read-only"
+       ],
+       "why": "Data pages can be written lazily later."
+      },
+      {
+       "q": "What does synchronous_commit = off risk?",
+       "right": "Losing the last few committed transactions after a crash",
+       "wrong": [
+        "Data corruption",
+        "Losing the whole database",
+        "Breaking indexes"
+       ],
+       "why": "WAL isn't flushed before the commit returns."
+      }
+     ],
+     "lang": "sql"
+    },
+    {
+     "id": "sql-planner",
+     "title": "The query planner and statistics",
+     "simple": "A sat-nav choosing a route from what it knows about traffic. If its traffic data is a year old, it confidently sends you down a road that's now a market.",
+     "pro": "The planner enumerates possible plans (scan types, join orders and methods) and picks the cheapest by estimated cost, based on statistics gathered by ANALYZE: row counts, most-common values, histograms, null fractions and correlation. Bad statistics lead to bad plans.",
+     "inside": [
+      "Statistics live in pg_statistic (readable through pg_stats); autovacuum runs ANALYZE after enough changes.",
+      "default_statistics_target (100) controls histogram detail; raise it per column for skewed data.",
+      "The planner assumes columns are independent; CREATE STATISTICS (dependencies, ndistinct, mcv) fixes estimates for correlated columns like city and pincode.",
+      "Cost parameters (random_page_cost, effective_cache_size) describe your hardware; on SSDs random_page_cost ≈ 1.1 is common, which makes index scans more attractive.",
+      "Prepared statements may switch to a generic plan after 5 executions; for skewed values that can be worse (plan_cache_mode)."
+     ],
+     "code": "SELECT attname, n_distinct, most_common_vals, correlation\nFROM pg_stats WHERE tablename = 'orders' AND attname IN ('status', 'created_at');\n\nANALYZE orders;                                          -- refresh statistics now\nALTER TABLE orders ALTER COLUMN status SET STATISTICS 500;\n\n-- tell the planner city and pincode are correlated\nCREATE STATISTICS addr_stats (dependencies, ndistinct) ON city, pincode FROM addresses;\nANALYZE addresses;\n\n-- SSD-friendly cost settings\nALTER SYSTEM SET random_page_cost = 1.1;\nSELECT pg_reload_conf();",
+     "pitfalls": [
+      "Not running ANALYZE after a big data load.",
+      "Leaving random_page_cost at the spinning-disk default on SSDs.",
+      "Trying to force plans instead of fixing statistics."
+     ],
+     "quiz": [
+      {
+       "q": "A huge bulk load just finished and queries are slow. First step?",
+       "right": "Run ANALYZE so the planner has fresh statistics",
+       "wrong": [
+        "Restart PostgreSQL",
+        "Drop the indexes",
+        "Increase max_connections"
+       ],
+       "why": "Autovacuum may not have analysed the new data yet."
+      },
+      {
+       "q": "What does CREATE STATISTICS help with?",
+       "right": "Estimates for correlated columns",
+       "wrong": [
+        "Faster backups",
+        "Index creation",
+        "Connection pooling"
+       ],
+       "why": "The planner otherwise assumes independence."
+      }
+     ],
+     "lang": "sql"
+    },
+    {
+     "id": "sql-vacuum",
+     "title": "VACUUM, autovacuum and bloat",
+     "simple": "Cleaning crews in a busy office: they clear the desks of people who've left, so new staff can sit there. If the crew can't keep up, the office fills with empty desks nobody can use, and the building keeps growing.",
+     "pro": "VACUUM removes dead tuples left by updates and deletes, marks space reusable, updates the visibility map and freezes old transaction ids. Autovacuum runs it automatically based on thresholds. VACUUM doesn't shrink files; VACUUM FULL or pg_repack rewrites the table (pg_repack without long locks).",
+     "inside": [
+      "Autovacuum triggers when dead tuples exceed autovacuum_vacuum_threshold + scale_factor × rows; the default 20% scale factor is too lazy for big tables, so tune it per table.",
+      "An open long transaction or a stale replication slot pins old snapshots, and VACUUM can't remove anything newer than that horizon.",
+      "Anti-wraparound vacuums run even if autovacuum is disabled; ignoring them ends in forced read-only mode.",
+      "Indexes bloat too; REINDEX CONCURRENTLY rebuilds them online.",
+      "Queue-like tables (insert, update, delete constantly) need aggressive autovacuum or partition-and-drop designs."
+     ],
+     "code": "SELECT relname, n_live_tup, n_dead_tup, last_autovacuum, autovacuum_count\nFROM pg_stat_user_tables ORDER BY n_dead_tup DESC LIMIT 10;\n\n-- vacuum a hot table much earlier\nALTER TABLE jobs SET (autovacuum_vacuum_scale_factor = 0.01, autovacuum_vacuum_threshold = 1000);\n\n-- what is holding back cleanup?\nSELECT pid, now() - xact_start AS age, state FROM pg_stat_activity WHERE backend_xmin IS NOT NULL ORDER BY age DESC LIMIT 3;\nSELECT slot_name, active FROM pg_replication_slots;\n\nREINDEX INDEX CONCURRENTLY jobs_pending;",
+     "pitfalls": [
+      "Disabling autovacuum to 'save resources'.",
+      "Running VACUUM FULL in production hours (takes an exclusive lock).",
+      "Forgotten replication slots that keep WAL and dead tuples forever."
+     ],
+     "quiz": [
+      {
+       "q": "Does plain VACUUM shrink the table file?",
+       "right": "Usually no; it makes space reusable",
+       "wrong": [
+        "Yes, always",
+        "Only with indexes",
+        "Only on Sundays"
+       ],
+       "why": "VACUUM FULL or pg_repack rewrite and shrink."
+      },
+      {
+       "q": "What can stop VACUUM from removing dead rows?",
+       "right": "A long-open transaction or stale replication slot",
+       "wrong": [
+        "Too many indexes",
+        "Small shared_buffers",
+        "Using UUIDs"
+       ],
+       "why": "They keep old snapshots alive."
+      }
+     ],
+     "lang": "sql"
+    }
+   ]
+  },
+  {
+   "id": "sql-scale",
+   "level": "EXPERT",
+   "title": "Scale and operate",
+   "emoji": "🏗️",
+   "blurb": "Pooling, replicas, partitioning, sharding, migrations and JSONB.",
+   "topics": [
+    {
+     "id": "sql-pooling",
+     "title": "Connections and pooling",
+     "simple": "A restaurant with 20 tables. Letting 2,000 people walk in at once doesn't serve more meals; it just jams the doorway. A host at the door (the pool) seats people as tables free up.",
+     "pro": "Each PostgreSQL connection is a separate OS process with its own memory, so thousands of connections hurt performance. Applications use a client-side pool (HikariCP) and, at scale, a server-side pooler (PgBouncer, often in transaction mode) to multiplex many clients over few server connections.",
+     "inside": [
+      "Throughput peaks at a small number of active connections (roughly a few per CPU core); beyond that, context switching and lock contention make everything slower.",
+      "Total connections = instances × pool size: 50 pods × 20 = 1,000, which is why per-pod pools must be small or a pooler sits in front.",
+      "PgBouncer transaction mode assigns a server connection per transaction; session state (SET, temp tables, advisory locks, LISTEN) doesn't survive across transactions, and older drivers' server-side prepared statements need care (PgBouncer 1.21+ supports them).",
+      "idle in transaction connections hold locks and snapshots; set idle_in_transaction_session_timeout.",
+      "Connection acquisition timeouts in the app should be short, so overload fails fast instead of piling up threads."
+     ],
+     "code": "# HikariCP (Spring Boot) per instance\nspring.datasource.hikari.maximum-pool-size=10\nspring.datasource.hikari.connection-timeout=2000\n\n# pgbouncer.ini\n[databases]\nshop = host=10.0.0.5 dbname=shop\n[pgbouncer]\npool_mode = transaction\nmax_client_conn = 5000\ndefault_pool_size = 40\n\n-- server side\nALTER SYSTEM SET idle_in_transaction_session_timeout = '30s';\nSELECT state, count(*) FROM pg_stat_activity GROUP BY state;",
+     "pitfalls": [
+      "max_connections = 5000 instead of pooling.",
+      "Big pools in every pod.",
+      "Session features (SET, temp tables) through a transaction-mode pooler."
+     ],
+     "quiz": [
+      {
+       "q": "Why not open thousands of direct PostgreSQL connections?",
+       "right": "Each is a process; too many active ones slow everything down",
+       "wrong": [
+        "PostgreSQL has a hard limit of 100",
+        "Connections are encrypted",
+        "It breaks indexes"
+       ],
+       "why": "Pool and multiplex instead."
+      },
+      {
+       "q": "What does PgBouncer's transaction mode break?",
+       "right": "Session-level state across transactions",
+       "wrong": [
+        "Transactions",
+        "Indexes",
+        "Replication"
+       ],
+       "why": "A client may get a different server connection next time."
+      }
+     ],
+     "lang": "bash"
+    },
+    {
+     "id": "sql-replication",
+     "title": "Replication and read replicas",
+     "simple": "A head chef and copies of the recipe book in other kitchens: the head chef writes every change in the book and couriers copies out. Other kitchens can cook from their copies, but they might be a page or two behind.",
+     "pro": "Streaming replication ships WAL from the primary to standbys that replay it, giving hot standbys you can read from and fail over to. Asynchronous replication can lag (stale reads, possible data loss on failover); synchronous replication waits for a standby's confirmation. Logical replication publishes row changes per table, also used for change data capture.",
+     "inside": [
+      "Replica lag shows as replay_lag in pg_stat_replication; a user who writes then immediately reads from a replica may not see their own change (route those reads to the primary).",
+      "Long queries on a standby can conflict with WAL replay (cleanup on the primary removes rows the query needs); hot_standby_feedback trades this for bloat on the primary.",
+      "Failover needs automation that also fences the old primary: Patroni, cloud-managed failover (RDS Multi-AZ, Aurora).",
+      "Replication slots keep WAL until consumers read it; an abandoned slot fills the primary's disk.",
+      "Logical decoding feeds Debezium/Kafka for change data capture and zero-downtime major-version upgrades."
+     ],
+     "code": "-- on the primary\nSELECT client_addr, state, sync_state, replay_lag FROM pg_stat_replication;\n\n-- route reads (Spring): read-only transactions to a replica DataSource\n@Transactional(readOnly = true)\npublic List<Order> history(long customerId) { /* goes to replica via a routing DataSource */ return null; }\n\n-- logical replication of one table\nCREATE PUBLICATION orders_pub FOR TABLE orders;               -- on the source\nCREATE SUBSCRIPTION orders_sub CONNECTION 'host=src dbname=shop' PUBLICATION orders_pub;   -- on the target",
+     "pitfalls": [
+      "Read-your-own-write reads from a lagging replica.",
+      "Manual failover with no fencing (two primaries).",
+      "Forgotten replication slots."
+     ],
+     "quiz": [
+      {
+       "q": "A user updates their profile and the next page shows the old data. Likely cause?",
+       "right": "The read went to a lagging replica",
+       "wrong": [
+        "The index is broken",
+        "VACUUM deleted it",
+        "The transaction rolled back silently"
+       ],
+       "why": "Asynchronous replicas can be behind."
+      },
+      {
+       "q": "What does logical replication send?",
+       "right": "Row-level changes per table",
+       "wrong": [
+        "Whole data files",
+        "Raw WAL bytes for the entire cluster",
+        "Only DDL"
+       ],
+       "why": "It can replicate selected tables and feed CDC tools."
+      }
+     ],
+     "lang": "sql"
+    },
+    {
+     "id": "sql-partition",
+     "title": "Partitioning big tables",
+     "simple": "A filing cabinet with one drawer per month instead of one giant drawer. Finding March's papers means opening one drawer, and throwing away 2019 means pulling out whole drawers rather than shredding page by page.",
+     "pro": "Declarative partitioning splits a table into partitions by RANGE (dates), LIST (regions) or HASH. Queries with a matching WHERE touch only relevant partitions (partition pruning); old data is removed by detaching or dropping a partition instantly instead of a slow, bloating DELETE.",
+     "inside": [
+      "The partition key must be part of every primary key and unique constraint on a partitioned table.",
+      "Pruning happens at plan time and, with parameters, at execution time; queries without the partition key scan every partition.",
+      "Too many partitions (thousands) increase planning time; aim for sizes of tens of GB per partition, not tiny ones.",
+      "pg_partman automates creating future partitions and dropping old ones.",
+      "Partitioning helps maintenance and pruning; it isn't a substitute for good indexes, and it doesn't spread load across machines (that's sharding)."
+     ],
+     "code": "CREATE TABLE events (\n    id         bigint GENERATED ALWAYS AS IDENTITY,\n    created_at timestamptz NOT NULL,\n    type       text NOT NULL,\n    payload    jsonb,\n    PRIMARY KEY (id, created_at)            -- must include the partition key\n) PARTITION BY RANGE (created_at);\n\nCREATE TABLE events_2026_12 PARTITION OF events FOR VALUES FROM ('2026-12-01') TO ('2027-01-01');\nCREATE TABLE events_2027_01 PARTITION OF events FOR VALUES FROM ('2027-01-01') TO ('2027-02-01');\n\nEXPLAIN SELECT count(*) FROM events WHERE created_at >= '2026-12-20';   -- scans only events_2026_12 (+ later)\n\nALTER TABLE events DETACH PARTITION events_2026_12 CONCURRENTLY;     -- retention: instant\nDROP TABLE events_2026_12;",
+     "pitfalls": [
+      "Partitioning small tables.",
+      "Queries that never filter on the partition key.",
+      "Deleting old rows instead of dropping partitions."
+     ],
+     "quiz": [
+      {
+       "q": "Main win of time-based partitioning for retention?",
+       "right": "Dropping a whole partition instead of a huge DELETE",
+       "wrong": [
+        "Faster single-row lookups",
+        "No need for indexes",
+        "Automatic sharding"
+       ],
+       "why": "DROP is instant and leaves no bloat."
+      },
+      {
+       "q": "A query without the partition key in WHERE…",
+       "right": "Scans every partition",
+       "wrong": [
+        "Fails",
+        "Scans only the newest",
+        "Uses a hidden global index"
+       ],
+       "why": "Pruning needs the key."
+      }
+     ],
+     "lang": "sql"
+    },
+    {
+     "id": "sql-sharding",
+     "title": "Sharding and distributed SQL",
+     "simple": "When one library building is full, you open branches across the city and decide which branch keeps which books by the first letter of the author. Finding a book is easy; 'list every book on cooking' now means asking every branch.",
+     "pro": "Sharding splits data across multiple database servers by a shard key (tenant id, user id), so writes and storage scale out. Cross-shard queries, joins and transactions become hard. Options: application-level sharding, Citus (distributed PostgreSQL), or distributed SQL databases (CockroachDB, YugabyteDB, Spanner).",
+     "inside": [
+      "The shard key decides everything: pick one that most queries include and that spreads load evenly (tenant id for B2B SaaS). Hot keys create hot shards.",
+      "Consistent hashing or a directory (lookup) service maps keys to shards; a directory makes moving tenants between shards easier.",
+      "Co-locate related data on the same shard (orders with their customer) so common joins stay local.",
+      "Cross-shard transactions need two-phase commit or sagas; distributed SQL databases provide them using consensus (Raft) at a latency cost.",
+      "Shard as late as possible: vertical scaling, read replicas, partitioning and caching usually go a long way first."
+     ],
+     "code": "-- Citus: distribute by tenant, keep each tenant's rows together\nCREATE EXTENSION citus;\nSELECT create_distributed_table('customers', 'tenant_id');\nSELECT create_distributed_table('orders', 'tenant_id', colocate_with => 'customers');\nSELECT create_reference_table('currencies');     -- small table copied to every node\n\n-- fast: routed to one shard\nSELECT * FROM orders WHERE tenant_id = 42 AND status = 'PAID';\n-- slow: fans out to every shard\nSELECT status, count(*) FROM orders GROUP BY status;",
+     "pitfalls": [
+      "Sharding before exhausting simpler options.",
+      "A shard key missing from most queries.",
+      "Ignoring rebalancing until one shard is full."
+     ],
+     "quiz": [
+      {
+       "q": "What makes a good shard key for a B2B SaaS app?",
+       "right": "The tenant id, present in most queries",
+       "wrong": [
+        "created_at",
+        "A random UUID per row",
+        "The status column"
+       ],
+       "why": "Keeps each tenant's data and queries on one shard."
+      },
+      {
+       "q": "Why are cross-shard transactions hard?",
+       "right": "They need coordination such as two-phase commit across servers",
+       "wrong": [
+        "SQL forbids them",
+        "Indexes don't work",
+        "They're always read-only"
+       ],
+       "why": "Every participant must agree to commit."
+      }
+     ],
+     "lang": "sql"
+    },
+    {
+     "id": "sql-migrations",
+     "title": "Zero-downtime schema migrations",
+     "simple": "Renovating a shop while it stays open: you build the new counter next to the old one, move the staff over, and only then remove the old counter. Customers never find the doors shut.",
+     "pro": "Version schema changes with a migration tool (Flyway, Liquibase) and apply them in CI/CD. For zero downtime, use expand-and-contract: add new structures in a backward-compatible way, deploy code that writes both, backfill in batches, switch reads, then remove old structures in a later release. Avoid long locks.",
+     "inside": [
+      "Adding a nullable column (or one with a constant default, PG11+) is instant; adding a NOT NULL column with a volatile default rewrites the table.",
+      "CREATE INDEX CONCURRENTLY and ADD CONSTRAINT ... NOT VALID + VALIDATE avoid blocking writes.",
+      "Renaming a column breaks old app instances still running during a rolling deploy; add a new column, dual-write, backfill, switch, drop.",
+      "Backfill in small batches with pauses to limit WAL, replication lag and locks.",
+      "Set lock_timeout (and statement_timeout) in migrations so a blocked ALTER fails fast instead of queuing all traffic behind it."
+     ],
+     "code": "-- V12__add_email_verified.sql (Flyway): expand\nSET lock_timeout = '3s';\nALTER TABLE users ADD COLUMN email_verified boolean;          -- instant, nullable\n\n-- backfill in batches (run by a job, not in the migration)\nUPDATE users SET email_verified = false\nWHERE id IN (SELECT id FROM users WHERE email_verified IS NULL LIMIT 5000);\n\n-- V13 (next release): contract\nALTER TABLE users ALTER COLUMN email_verified SET DEFAULT false;\nALTER TABLE users ADD CONSTRAINT email_verified_nn CHECK (email_verified IS NOT NULL) NOT VALID;\nALTER TABLE users VALIDATE CONSTRAINT email_verified_nn;\n\nCREATE INDEX CONCURRENTLY users_verified_idx ON users (email_verified);   -- Flyway: run outside a transaction",
+     "pitfalls": [
+      "Renaming or dropping columns in the same release that stops using them.",
+      "One giant UPDATE backfill.",
+      "Migrations without lock_timeout."
+     ],
+     "quiz": [
+      {
+       "q": "Why not rename a column in one step during a rolling deploy?",
+       "right": "Old instances still use the old name and break",
+       "wrong": [
+        "PostgreSQL can't rename columns",
+        "It deletes the data",
+        "It disables indexes"
+       ],
+       "why": "Use add, dual-write, backfill, switch, drop."
+      },
+      {
+       "q": "How do you add an index to a busy table without blocking writes?",
+       "right": "CREATE INDEX CONCURRENTLY",
+       "wrong": [
+        "LOCK TABLE first",
+        "VACUUM FULL",
+        "Restart in single-user mode"
+       ],
+       "why": "It takes longer but allows writes throughout."
+      }
+     ],
+     "lang": "sql"
+    },
+    {
+     "id": "sql-jsonb",
+     "title": "JSONB: documents inside PostgreSQL",
+     "simple": "A filing card with fixed boxes (columns) plus a free-notes area on the back (JSONB). Great for the odd extra detail; terrible if you start writing the essential fields only on the back.",
+     "pro": "jsonb stores JSON in a decomposed binary format with operators for access (->, ->>, #>), containment (@>), existence (?) and JSONPath (@?, @@), plus GIN indexing. Use it for genuinely variable attributes, external payloads and sparse data, while keeping core, queried, constrained fields as real columns.",
+     "inside": [
+      "jsonb normalises input: key order isn't preserved, duplicate keys keep the last value, whitespace is dropped.",
+      "GIN with jsonb_path_ops is smaller and faster for @> containment; the default jsonb_ops also supports key-existence operators.",
+      "Expression indexes on a single extracted field ((attrs->>'color')) are compact B-trees for equality and sorting.",
+      "Updating one key rewrites the whole jsonb value (and its TOAST data), so large, frequently updated documents are expensive.",
+      "Generated columns (GENERATED ALWAYS AS (attrs->>'sku') STORED) promote a JSON field to a real, indexable, constrainable column."
+     ],
+     "code": "CREATE TABLE products (\n    sku   text PRIMARY KEY,\n    name  text NOT NULL,\n    attrs jsonb NOT NULL DEFAULT '{}',\n    brand text GENERATED ALWAYS AS (attrs->>'brand') STORED      -- promoted field\n);\nCREATE INDEX products_attrs_gin ON products USING gin (attrs jsonb_path_ops);\nCREATE INDEX products_color ON products ((attrs->>'color'));\n\nSELECT sku, attrs->>'color' AS color FROM products WHERE attrs @> '{\"material\": \"steel\"}';\nSELECT sku FROM products WHERE attrs @? '$.sizes[*] ? (@ > 40)';\n\nUPDATE products SET attrs = jsonb_set(attrs, '{stock,warehouse_a}', '12') WHERE sku = 'pen-blue';",
+     "pitfalls": [
+      "Putting every field in a jsonb column 'for flexibility'.",
+      "Huge documents updated constantly.",
+      "Querying JSON fields with no index."
+     ],
+     "quiz": [
+      {
+       "q": "Which operator checks that a jsonb document contains {\"color\":\"blue\"}?",
+       "right": "@>",
+       "wrong": [
+        "->",
+        "?|",
+        "||"
+       ],
+       "why": "Containment works well with a GIN index."
+      },
+      {
+       "q": "When should a JSON field become a real column?",
+       "right": "When it's queried, constrained or always present",
+       "wrong": [
+        "Never",
+        "Only for numbers",
+        "Only when the JSON is large"
+       ],
+       "why": "Generated columns make the promotion easy."
+      }
+     ],
+     "lang": "sql"
+    }
+   ]
+  }
+ ]
+}

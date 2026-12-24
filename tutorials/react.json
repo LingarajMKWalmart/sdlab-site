@@ -1,0 +1,715 @@
+{
+ "format": 1,
+ "version": 1,
+ "chapters": [
+  {
+   "id": "rx-basics",
+   "level": "BEGINNER",
+   "title": "TypeScript and React basics",
+   "emoji": "⚛️",
+   "blurb": "Types, components, props and state.",
+   "topics": [
+    {
+     "id": "rx-ts-why",
+     "title": "TypeScript: JavaScript with types",
+     "simple": "JavaScript is a workshop with no labels on the drawers; TypeScript adds labels and a helper who shouts when you put a screwdriver in the spoon drawer, before anything breaks.",
+     "pro": "TypeScript is a typed superset of JavaScript. The compiler (tsc, or a bundler like Vite using esbuild) checks types and then strips them, producing plain JavaScript. Types exist only at build time, which is why validating API responses at run time still matters.",
+     "inside": [
+      "Type checking and transpiling are separate jobs: Vite strips types very fast with esbuild, while tsc --noEmit (often in CI or the editor) does the actual checking.",
+      "TypeScript is structurally typed: two types with the same shape are compatible, even if they have different names, unlike Java's nominal types.",
+      "strict mode turns on strictNullChecks and noImplicitAny; without it, undefined and null slip through everywhere.",
+      "any switches checking off; unknown is the safe version that forces you to narrow the type before using it.",
+      "A JSON response typed as Order is a promise, not a fact; libraries like Zod validate it at run time and produce the type from the same schema."
+     ],
+     "code": "type Order = {\n  id: number;\n  status: \"NEW\" | \"PAID\" | \"SHIPPED\";\n  total: number;\n};\n\nfunction label(o: Order): string {\n  return `#${o.id} · ${o.status} · ₹${o.total}`;\n}\n\nlabel({ id: 7, status: \"PAID\", total: 499 });   // ok\nlabel({ id: 7, status: \"PAYED\", total: 499 });  // compile error: not one of the allowed statuses",
+     "pitfalls": [
+      "Using any to silence errors.",
+      "Trusting API response types without validating them.",
+      "Turning off strict mode in a new project."
+     ],
+     "quiz": [
+      {
+       "q": "What happens to TypeScript types at run time?",
+       "right": "They're removed; only JavaScript runs",
+       "wrong": [
+        "The browser checks them",
+        "They become classes",
+        "They slow the code down"
+       ],
+       "why": "That's why runtime validation of external data still matters."
+      },
+      {
+       "q": "What's the safe alternative to any for data you haven't checked?",
+       "right": "unknown",
+       "wrong": [
+        "object",
+        "never",
+        "void"
+       ],
+       "why": "unknown forces you to narrow before use."
+      }
+     ],
+     "lang": "typescript"
+    },
+    {
+     "id": "rx-ts-types",
+     "title": "Interfaces, unions and generics",
+     "simple": "Union types are a form field with a fixed set of choices, and a discriminated union is a parcel with a label saying what's inside, so you know exactly which tools to open it with.",
+     "pro": "TypeScript models data with type aliases and interfaces, unions (A | B), intersections (A & B), literal types and generics. A discriminated union, where each variant has a shared literal field, lets the compiler narrow the type in if and switch statements.",
+     "inside": [
+      "Narrowing happens through checks the compiler understands: typeof, instanceof, in, equality on a literal field, or custom type guards (x is T).",
+      "interface can be extended and merged; type can express unions and mapped types. Both work for object shapes.",
+      "Utility types derive new types from old ones: Partial<T>, Pick<T, K>, Omit<T, K>, Record<K, V>, ReturnType<F>.",
+      "never marks impossible states; assigning to never in a switch default gives you an exhaustiveness check, like Kotlin's sealed when.",
+      "Generics work as in Java, but on shapes: function first<T>(xs: T[]): T | undefined keeps the element type."
+     ],
+     "code": "type Result =\n  | { kind: \"ok\"; data: Order[] }\n  | { kind: \"error\"; message: string }\n  | { kind: \"loading\" };\n\nfunction render(r: Result): string {\n  switch (r.kind) {\n    case \"ok\": return `${r.data.length} orders`;     // r narrowed to the ok variant\n    case \"error\": return `Failed: ${r.message}`;\n    case \"loading\": return \"Loading…\";\n    default: { const unreachable: never = r; return unreachable; }   // exhaustive\n  }\n}\n\ntype OrderPatch = Partial<Pick<Order, \"status\" | \"total\">>;",
+     "pitfalls": [
+      "Modelling state with several booleans (isLoading, isError) instead of one union.",
+      "Casting with as instead of narrowing.",
+      "Copying types by hand instead of deriving them with Pick or Omit."
+     ],
+     "quiz": [
+      {
+       "q": "What makes a union 'discriminated'?",
+       "right": "Every variant shares a literal field like kind",
+       "wrong": [
+        "It has exactly two members",
+        "It uses classes",
+        "It's declared with interface"
+       ],
+       "why": "Checking that field narrows to one variant."
+      },
+      {
+       "q": "Partial<Order> gives…",
+       "right": "Order with every property optional",
+       "wrong": [
+        "Order without methods",
+        "Only required fields",
+        "A deep copy"
+       ],
+       "why": "Handy for patch requests."
+      }
+     ],
+     "lang": "typescript"
+    },
+    {
+     "id": "rx-components",
+     "title": "Components, JSX and props",
+     "simple": "A component is a rubber stamp: you design it once and stamp it wherever you need it. Props are the ink colour and the text you choose each time you stamp.",
+     "pro": "A React component is a function that takes props and returns JSX describing UI. JSX compiles to function calls that create plain objects (React elements). Components compose: small ones build bigger ones. Props flow one way, from parent to child.",
+     "inside": [
+      "JSX like <Badge text=\"new\" /> compiles to a call such as jsx(Badge, { text: \"new\" }), which returns a lightweight object, not a DOM node.",
+      "Component names must start with a capital letter; lowercase tags are treated as built-in HTML elements.",
+      "Props are read-only. To change what a child shows, the parent passes different props; the child never edits them.",
+      "children is just a prop holding whatever you nest between the tags, which is how layout components wrap content.",
+      "Typing props with a TypeScript type gives autocomplete and catches missing or misspelled props at build time."
+     ],
+     "code": "type OrderCardProps = { order: Order; onCancel?: (id: number) => void };\n\nexport function OrderCard({ order, onCancel }: OrderCardProps) {\n  return (\n    <div className=\"card\">\n      <h3>Order #{order.id}</h3>\n      <StatusBadge status={order.status} />\n      {onCancel && order.status === \"NEW\" && (\n        <button onClick={() => onCancel(order.id)}>Cancel</button>\n      )}\n    </div>\n  );\n}",
+     "pitfalls": [
+      "Mutating props inside a child.",
+      "Building one giant component instead of small ones.",
+      "Lowercase component names that render as unknown HTML tags."
+     ],
+     "quiz": [
+      {
+       "q": "What does JSX compile to?",
+       "right": "Function calls that create plain element objects",
+       "wrong": [
+        "HTML strings",
+        "DOM nodes directly",
+        "Web Components"
+       ],
+       "why": "React later turns those objects into DOM updates."
+      },
+      {
+       "q": "How does a child change what it displays?",
+       "right": "The parent passes new props",
+       "wrong": [
+        "The child edits its props",
+        "It calls setProps",
+        "It changes the DOM directly"
+       ],
+       "why": "Data flows one way, from parent to child."
+      }
+     ],
+     "lang": "typescript"
+    },
+    {
+     "id": "rx-state",
+     "title": "State and re-rendering",
+     "simple": "State is the component's notepad. When you write something new on it, React re-reads the whole recipe (calls the function again) and updates only the parts of the screen that came out different.",
+     "pro": "useState gives a component a value that survives re-renders and a setter. Calling the setter schedules a re-render: React calls the component function again with the new state, compares the result with the previous output, and updates the DOM where they differ.",
+     "inside": [
+      "Each render is a snapshot: variables inside the function hold the values from that render, which is why a setter doesn't change the variable immediately.",
+      "React batches several state updates in the same event into one re-render.",
+      "Use the updater form setCount(c => c + 1) when the new value depends on the old one, so rapid updates don't overwrite each other.",
+      "State must be treated as immutable: create a new array or object ([...items, x], {...o, status}) so React notices the change by reference.",
+      "When state changes, the component and all its children re-render by default; that's usually cheap, because only real differences touch the DOM."
+     ],
+     "code": "export function Cart() {\n  const [items, setItems] = useState<Item[]>([]);\n  const total = items.reduce((s, i) => s + i.price * i.qty, 0);   // derived, not stored\n\n  function add(item: Item) {\n    setItems(prev => [...prev, item]);          // new array, updater form\n  }\n\n  return (\n    <>\n      <p>{items.length} items · ₹{total}</p>\n      <button onClick={() => add({ id: 1, price: 499, qty: 1 })}>Add</button>\n    </>\n  );\n}",
+     "pitfalls": [
+      "Mutating state in place (items.push) and wondering why nothing updates.",
+      "Storing values that can be derived, like total, in state.",
+      "Reading state right after calling its setter and expecting the new value."
+     ],
+     "quiz": [
+      {
+       "q": "You call items.push(x) then setItems(items). Why might nothing re-render?",
+       "right": "It's the same array reference, so React sees no change",
+       "wrong": [
+        "push is async",
+        "setItems needs await",
+        "Arrays can't be state"
+       ],
+       "why": "Create a new array instead."
+      },
+      {
+       "q": "When should you use setCount(c => c + 1)?",
+       "right": "When the new value depends on the previous one",
+       "wrong": [
+        "Always for strings",
+        "Only in classes",
+        "Never; it's deprecated"
+       ],
+       "why": "It avoids losing updates when several happen together."
+      }
+     ],
+     "lang": "typescript"
+    }
+   ]
+  },
+  {
+   "id": "rx-everyday",
+   "level": "INTERMEDIATE",
+   "title": "Everyday React",
+   "emoji": "🧩",
+   "blurb": "Effects, lists, forms, fetching data and routing.",
+   "topics": [
+    {
+     "id": "rx-effects",
+     "title": "useEffect: syncing with the outside world",
+     "simple": "An effect is a standing instruction to an assistant: 'whenever the city changes, refresh the weather; and before you switch cities, cancel the old request'.",
+     "pro": "useEffect runs code after React has updated the screen, to synchronise with things outside React: subscriptions, timers, browser APIs or manual network calls. Its dependency array says when to re-run, and the function it returns cleans up.",
+     "inside": [
+      "Effects run after the browser paints; the cleanup from the previous run happens before the next run and when the component unmounts.",
+      "In development, React's StrictMode mounts, unmounts and re-mounts components once to expose missing cleanups, so effects run twice there (not in production).",
+      "Every value from the component used inside the effect belongs in the dependency array; missing ones give stale values, and the eslint rule catches this.",
+      "Many effects aren't needed: derived values belong in render, and responses to user actions belong in event handlers.",
+      "Data fetching in effects needs care with race conditions; libraries like TanStack Query, or a framework's data loading, handle caching and cancellation for you."
+     ],
+     "code": "function useOrderEvents(orderId: number, onEvent: (e: OrderEvent) => void) {\n  useEffect(() => {\n    const source = new EventSource(`/api/orders/${orderId}/events`);\n    source.onmessage = msg => onEvent(JSON.parse(msg.data));\n    return () => source.close();          // cleanup: stop listening to the old order\n  }, [orderId, onEvent]);\n}",
+     "pitfalls": [
+      "Leaving out dependencies to make an effect 'run once'.",
+      "Using an effect to compute something you could calculate during render.",
+      "Forgetting cleanup for timers and subscriptions."
+     ],
+     "quiz": [
+      {
+       "q": "When does an effect's cleanup run?",
+       "right": "Before the effect runs again, and when the component unmounts",
+       "wrong": [
+        "Only on page reload",
+        "Before the first render",
+        "Never automatically"
+       ],
+       "why": "That's how subscriptions and timers are released."
+      },
+      {
+       "q": "Why might an effect run twice in development?",
+       "right": "StrictMode re-mounts components to reveal missing cleanups",
+       "wrong": [
+        "A React bug",
+        "The dependency array is empty",
+        "Vite reloads twice"
+       ],
+       "why": "It doesn't happen in production builds."
+      }
+     ],
+     "lang": "typescript"
+    },
+    {
+     "id": "rx-lists-keys",
+     "title": "Lists and keys",
+     "simple": "Keys are name tags at a party. If people shuffle around, the host still knows who's who by their tags; without tags, the host would assume whoever is standing in spot three is the same person as before.",
+     "pro": "Lists are rendered by mapping arrays to elements. Each element needs a stable, unique key so React can match items between renders, keep their state and DOM, and move rather than recreate them.",
+     "inside": [
+      "During reconciliation React matches children by key; same key means 'same item', so its state and DOM node are kept even if its position changed.",
+      "Using the array index as a key breaks when items are inserted, removed or reordered: state such as a typed input value sticks to the wrong row.",
+      "Keys only need to be unique among siblings, not globally.",
+      "Changing a component's key on purpose resets it: React unmounts the old instance and mounts a fresh one.",
+      "Database ids are the ideal key; for new items without ids, generate one when the item is created, not during render."
+     ],
+     "code": "export function OrderList({ orders }: { orders: Order[] }) {\n  if (orders.length === 0) return <p>No orders yet.</p>;\n  return (\n    <ul>\n      {orders.map(o => (\n        <li key={o.id}>                {/* stable id, not the index */}\n          <OrderCard order={o} />\n        </li>\n      ))}\n    </ul>\n  );\n}\n\n// reset a form when the selected order changes\n<EditOrderForm key={selectedId} orderId={selectedId} />",
+     "pitfalls": [
+      "key={index} on lists that can change order.",
+      "Generating keys with Math.random() during render (everything re-mounts).",
+      "Forgetting keys and ignoring the console warning."
+     ],
+     "quiz": [
+      {
+       "q": "Why is the index a poor key for a sortable list?",
+       "right": "After reordering, state sticks to the wrong items",
+       "wrong": [
+        "Indexes aren't numbers",
+        "It's slower to compute",
+        "React forbids it"
+       ],
+       "why": "Keys must identify the item, not its position."
+      },
+      {
+       "q": "What happens when a component's key changes?",
+       "right": "React mounts a fresh instance, resetting its state",
+       "wrong": [
+        "Nothing",
+        "Only its props update",
+        "It throws"
+       ],
+       "why": "A useful way to reset a form."
+      }
+     ],
+     "lang": "typescript"
+    },
+    {
+     "id": "rx-forms",
+     "title": "Forms and validation",
+     "simple": "A controlled form is a clerk who writes down every keystroke the customer makes, so the office always knows exactly what's on the form, and can point out mistakes before it's handed in.",
+     "pro": "Inputs can be controlled (value comes from state, updated on every change) or uncontrolled (the DOM keeps the value, read on submit, as with FormData or refs). Validation runs on the client for fast feedback and always again on the server, because the client can't be trusted.",
+     "inside": [
+      "A controlled input re-renders the component on every keystroke; that's fine for small forms, and libraries like React Hook Form avoid it for large ones.",
+      "e.preventDefault() in onSubmit stops the browser's default full-page form submission.",
+      "React 19 adds form Actions: <form action={fn}> plus useActionState and useFormStatus handle pending state and errors with less code.",
+      "A shared schema (for example Zod) can validate on the client and give TypeScript types; the Spring API still validates with Bean Validation.",
+      "Show the server's validation errors next to the right fields by returning structured errors, such as RFC 9457 problem details with field names."
+     ],
+     "code": "const schema = z.object({ email: z.string().email(), qty: z.coerce.number().int().min(1).max(10) });\n\nexport function QuickOrder() {\n  const [errors, setErrors] = useState<Record<string, string>>({});\n\n  async function onSubmit(e: React.FormEvent<HTMLFormElement>) {\n    e.preventDefault();\n    const parsed = schema.safeParse(Object.fromEntries(new FormData(e.currentTarget)));\n    if (!parsed.success) { setErrors(fieldErrors(parsed.error)); return; }\n    await api.post(\"/orders\", parsed.data);\n  }\n\n  return <form onSubmit={onSubmit}>{/* inputs named email and qty */}</form>;\n}",
+     "pitfalls": [
+      "Validating only on the client.",
+      "Forgetting preventDefault and getting a page reload.",
+      "Keeping every field in its own useState in a large form."
+     ],
+     "quiz": [
+      {
+       "q": "Why must the server validate again?",
+       "right": "Client-side checks can be bypassed",
+       "wrong": [
+        "Browsers don't run JavaScript",
+        "TypeScript is removed",
+        "It's faster"
+       ],
+       "why": "Anyone can call the API directly."
+      },
+      {
+       "q": "What does e.preventDefault() do in onSubmit?",
+       "right": "Stops the browser's full-page form submission",
+       "wrong": [
+        "Clears the form",
+        "Validates fields",
+        "Stops React re-rendering"
+       ],
+       "why": "React then handles the submit in JavaScript."
+      }
+     ],
+     "lang": "typescript"
+    },
+    {
+     "id": "rx-fetching",
+     "title": "Fetching data from your API",
+     "simple": "Fetching by hand is like phoning a shop every time you want to know the price. A data library is a good assistant who remembers the last answer, rings again when it's stale, and doesn't ring twice for the same thing.",
+     "pro": "Components load data from APIs with fetch. Doing it well means handling loading, errors, caching, retries, deduplication and refetching. TanStack Query (React Query) manages server state with cache keys; frameworks such as Next.js load data on the server.",
+     "inside": [
+      "A query is identified by a key like ['orders', page]; components using the same key share one request and one cached result.",
+      "staleTime controls how long data counts as fresh; stale data is shown instantly and refreshed in the background.",
+      "Mutations change data; afterwards you invalidate related query keys so lists refetch.",
+      "Request cancellation uses AbortController; React Query passes a signal to your fetch function.",
+      "Calling a Spring API from another origin needs CORS configured on the server, or the dev server's proxy during development."
+     ],
+     "code": "function useOrders(page: number) {\n  return useQuery({\n    queryKey: [\"orders\", page],\n    queryFn: ({ signal }) => fetch(`/api/orders?page=${page}`, { signal }).then(r => {\n      if (!r.ok) throw new Error(`HTTP ${r.status}`);\n      return r.json() as Promise<Page<Order>>;\n    }),\n    staleTime: 30_000,\n  });\n}\n\nexport function Orders() {\n  const { data, isPending, error } = useOrders(0);\n  if (isPending) return <Spinner />;\n  if (error) return <ErrorBox message={error.message} />;\n  return <OrderList orders={data.content} />;\n}",
+     "pitfalls": [
+      "Ignoring HTTP error statuses (fetch only rejects on network failure).",
+      "Copying server data into useState and letting it go stale.",
+      "Fetching the same data separately in many components."
+     ],
+     "quiz": [
+      {
+       "q": "Does fetch reject on an HTTP 500?",
+       "right": "No, you must check response.ok",
+       "wrong": [
+        "Yes, always",
+        "Only for POST",
+        "Only in browsers"
+       ],
+       "why": "fetch only rejects when the network request fails."
+      },
+      {
+       "q": "What does a query key do in TanStack Query?",
+       "right": "Identifies cached data so it can be shared and refetched",
+       "wrong": [
+        "Encrypts the request",
+        "Sets the URL",
+        "Picks the HTTP method"
+       ],
+       "why": "Same key, same cache entry."
+      }
+     ],
+     "lang": "typescript"
+    },
+    {
+     "id": "rx-routing",
+     "title": "Routing and code splitting",
+     "simple": "A single-page app is one building with many rooms. The router is the signage: it changes which room you're in without leaving the building, and code splitting only unlocks a room's furniture when someone walks in.",
+     "pro": "Client-side routers (React Router, TanStack Router, or a framework's file-based routing) map URLs to components without full page reloads, using the History API. Routes can load data and be split into separate JavaScript chunks loaded on demand.",
+     "inside": [
+      "The router listens to history changes; <Link> pushes a new URL and renders the matching route without asking the server for a new page.",
+      "Deep links still hit the server first, so the web server or CDN must send index.html for any app route (a 'fallback').",
+      "lazy(() => import('./Admin')) makes the bundler emit a separate chunk that downloads only when that route is shown.",
+      "URL parameters (/orders/:id) and search params belong in the URL, so pages can be bookmarked and shared.",
+      "Protected routes should check auth in the UI for convenience, but real access control always lives in the API."
+     ],
+     "code": "const Admin = lazy(() => import(\"./pages/Admin\"));   // separate chunk\n\nexport const router = createBrowserRouter([\n  { path: \"/\", element: <Home /> },\n  { path: \"/orders/:id\", element: <OrderPage /> },\n  { path: \"/admin\", element: <Suspense fallback={<Spinner />}><Admin /></Suspense> },\n]);\n\nfunction OrderPage() {\n  const { id } = useParams();\n  return <OrderDetails id={Number(id)} />;\n}",
+     "pitfalls": [
+      "Deep links returning 404 because the server has no index.html fallback.",
+      "Keeping filters in state instead of the URL.",
+      "Relying on hidden routes for security."
+     ],
+     "quiz": [
+      {
+       "q": "Why does refreshing /orders/7 sometimes give a 404?",
+       "right": "The server has no fallback that serves index.html for app routes",
+       "wrong": [
+        "React Router is broken",
+        "The id is wrong",
+        "Browsers block it"
+       ],
+       "why": "Configure the CDN or server to fall back to index.html."
+      },
+      {
+       "q": "What does lazy(() => import('./Admin')) do?",
+       "right": "Loads that component's code only when it's first rendered",
+       "wrong": [
+        "Delays rendering by a second",
+        "Makes the page static",
+        "Caches API calls"
+       ],
+       "why": "The bundler emits a separate chunk."
+      }
+     ],
+     "lang": "typescript"
+    }
+   ]
+  },
+  {
+   "id": "rx-inside",
+   "level": "ADVANCED",
+   "title": "How React works inside",
+   "emoji": "🔬",
+   "blurb": "Rendering, memoisation, shared state and advanced types.",
+   "topics": [
+    {
+     "id": "rx-render",
+     "title": "Rendering, reconciliation and Fiber",
+     "simple": "React is an architect who draws a new plan every time something changes, compares it with the old plan, and sends the builders only the list of differences, instead of rebuilding the house.",
+     "pro": "Rendering means calling components to get a new element tree. Reconciliation compares it with the previous tree and computes the minimal DOM changes, which are applied in the commit phase. The Fiber architecture splits rendering into units of work that can be paused, so urgent updates aren't blocked.",
+     "inside": [
+      "Render is pure and may run more than once; commit applies DOM changes and runs effects, and happens once per update.",
+      "Reconciliation uses heuristics: different element types mean 'replace the subtree'; same type means 'update props'; children are matched by key.",
+      "Fiber gives each component instance a work unit, so React can yield to the browser between units and keep typing and animations smooth.",
+      "Concurrent features (startTransition, useDeferredValue) mark updates as non-urgent, so React can interrupt them for urgent ones like keystrokes.",
+      "Changing a component's position or type in the tree (for example, defining a component inside another component) remounts it and loses its state."
+     ],
+     "code": "function Search() {\n  const [text, setText] = useState(\"\");\n  const [query, setQuery] = useState(\"\");\n  const [isPending, startTransition] = useTransition();\n\n  function onChange(e: React.ChangeEvent<HTMLInputElement>) {\n    setText(e.target.value);                         // urgent: keep typing smooth\n    startTransition(() => setQuery(e.target.value)); // can be interrupted\n  }\n  return <><input value={text} onChange={onChange} />{isPending && <Spinner />}<Results q={query} /></>;\n}",
+     "pitfalls": [
+      "Defining components inside other components (they remount on every render).",
+      "Side effects during render.",
+      "Assuming every re-render touches the DOM."
+     ],
+     "quiz": [
+      {
+       "q": "What happens in the commit phase?",
+       "right": "DOM changes are applied and effects run",
+       "wrong": [
+        "Components are called",
+        "Keys are generated",
+        "State is reset"
+       ],
+       "why": "Rendering computes; committing applies."
+      },
+      {
+       "q": "What does startTransition mark?",
+       "right": "An update React may interrupt for more urgent ones",
+       "wrong": [
+        "An animation",
+        "A server request",
+        "A route change only"
+       ],
+       "why": "Typing stays responsive during heavy re-renders."
+      }
+     ],
+     "picture": "state change ─▶ render (call components, new tree)\n             ─▶ reconcile (diff with old tree)\n             ─▶ commit (apply DOM changes, run effects)",
+     "lang": "typescript"
+    },
+    {
+     "id": "rx-memo",
+     "title": "Memoisation and the React Compiler",
+     "simple": "Memoisation is a teacher keeping marked answers: if the same question comes back with exactly the same numbers, they hand back the old answer instead of working it out again.",
+     "pro": "React.memo skips re-rendering a component when its props are unchanged; useMemo caches a computed value; useCallback caches a function so its identity stays stable. The React Compiler adds this memoisation automatically at build time, so manual hooks are needed far less often.",
+     "inside": [
+      "memo compares props shallowly: a new object or arrow function created on every render counts as 'changed' and defeats it.",
+      "useMemo and useCallback have a cost (comparing dependencies, keeping memory), so they pay off only for expensive work or stable identities that matter.",
+      "Profile first: the React DevTools Profiler shows which components re-render and how long each takes.",
+      "The React Compiler analyses components and inserts fine-grained memoisation, as long as your code follows the Rules of React (pure render, no mutation).",
+      "Often the better fix is structural: move state down to where it's used, or pass children so parents don't re-render them."
+     ],
+     "code": "const OrderRow = memo(function OrderRow({ order, onSelect }: { order: Order; onSelect: (id: number) => void }) {\n  return <tr onClick={() => onSelect(order.id)}><td>{order.id}</td><td>{order.total}</td></tr>;\n});\n\nfunction OrderTable({ orders }: { orders: Order[] }) {\n  const [selected, setSelected] = useState<number | null>(null);\n  const onSelect = useCallback((id: number) => setSelected(id), []);   // stable identity\n  const sorted = useMemo(() => [...orders].sort((a, b) => b.total - a.total), [orders]);\n  return <table><tbody>{sorted.map(o => <OrderRow key={o.id} order={o} onSelect={onSelect} />)}</tbody></table>;\n}",
+     "pitfalls": [
+      "Wrapping everything in useMemo without measuring.",
+      "Passing inline objects to memoised children.",
+      "Breaking the Rules of React, which stops the compiler from optimising."
+     ],
+     "quiz": [
+      {
+       "q": "Why might React.memo not prevent a re-render?",
+       "right": "A prop is a new object or function each render",
+       "wrong": [
+        "memo only works on classes",
+        "It needs a key",
+        "It only works in production"
+       ],
+       "why": "Shallow comparison sees a new reference."
+      },
+      {
+       "q": "What does the React Compiler do?",
+       "right": "Adds memoisation automatically at build time",
+       "wrong": [
+        "Compiles React to WebAssembly",
+        "Replaces JSX",
+        "Removes the virtual DOM"
+       ],
+       "why": "It needs components that follow the Rules of React."
+      }
+     ],
+     "lang": "typescript"
+    },
+    {
+     "id": "rx-shared-state",
+     "title": "Context and shared state",
+     "simple": "Context is the building's PA system: instead of passing a note through every room, you announce it once and anyone who's listening hears it. But every listener hears every announcement.",
+     "pro": "Context passes a value down the tree without prop drilling: good for theme, locale and the signed-in user. Every consumer re-renders when the value changes, so frequently changing shared state is better kept in a store (Zustand, Redux Toolkit) with selectors, and server data in a query cache.",
+     "inside": [
+      "A Provider with value={{ user, setUser }} creates a new object each render, re-rendering every consumer; memoise the value or split contexts.",
+      "There are three kinds of state: local UI state (useState), shared client state (context or a store), and server state (a query cache). Mixing them causes most state bugs.",
+      "Stores with selectors (useStore(s => s.cartCount)) re-render a component only when the selected slice changes.",
+      "Redux Toolkit adds strict, predictable updates and devtools time-travel; Zustand is a small hook-based store with less ceremony.",
+      "URL state (filters, page, tab) belongs in the router's search params, which gives you shareable links for free."
+     ],
+     "code": "const AuthContext = createContext<AuthState | null>(null);\n\nexport function AuthProvider({ children }: { children: React.ReactNode }) {\n  const [user, setUser] = useState<User | null>(null);\n  const value = useMemo(() => ({ user, signOut: () => setUser(null) }), [user]);\n  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;\n}\n\nexport const useAuth = () => {\n  const ctx = useContext(AuthContext);\n  if (!ctx) throw new Error(\"useAuth must be used inside AuthProvider\");\n  return ctx;\n};\n\n// cart count from a store: re-renders only when the count changes\nconst count = useCartStore(s => s.items.length);",
+     "pitfalls": [
+      "Putting fast-changing values in one big context.",
+      "Copying server data into a global store.",
+      "Creating a new Provider value object on every render."
+     ],
+     "quiz": [
+      {
+       "q": "Why can one big context slow an app down?",
+       "right": "Every consumer re-renders when any part of the value changes",
+       "wrong": [
+        "Context is synchronous",
+        "It uses localStorage",
+        "It disables memo"
+       ],
+       "why": "Split contexts or use a store with selectors."
+      },
+      {
+       "q": "Where should server data like an orders list usually live?",
+       "right": "In a query cache such as TanStack Query",
+       "wrong": [
+        "In a global context",
+        "In localStorage",
+        "In component props only"
+       ],
+       "why": "It handles freshness, refetching and sharing."
+      }
+     ],
+     "lang": "typescript"
+    },
+    {
+     "id": "rx-ts-advanced",
+     "title": "Typing React and your API",
+     "simple": "Good types are guard rails on a mountain road: you barely notice them while driving, but they stop the car going over the edge when you take a bend too fast.",
+     "pro": "Advanced TypeScript in React means generic components, typed hooks, discriminated props, and generating types from the API contract. Generating a client from the Spring API's OpenAPI spec keeps front-end and back-end types in step automatically.",
+     "inside": [
+      "Generic components (function Table<T>({ rows, columns }: Props<T>)) infer T from the data passed in, so columns autocomplete the row fields.",
+      "Discriminated props make invalid combinations impossible: a Button either has href (a link) or onClick, never both.",
+      "springdoc-openapi publishes /v3/api-docs; tools like openapi-typescript generate matching TypeScript types in CI, so a renamed field breaks the front-end build instead of production.",
+      "satisfies checks a value against a type without widening it, which keeps literal types for configuration objects.",
+      "as const freezes literals (['NEW', 'PAID'] as const) so you can derive union types from runtime arrays."
+     ],
+     "code": "type Column<T> = { key: keyof T; label: string };\n\nfunction Table<T extends { id: number }>({ rows, columns }: { rows: T[]; columns: Column<T>[] }) {\n  return (\n    <table><tbody>\n      {rows.map(r => <tr key={r.id}>{columns.map(c => <td key={String(c.key)}>{String(r[c.key])}</td>)}</tr>)}\n    </tbody></table>\n  );\n}\n\n<Table rows={orders} columns={[{ key: \"id\", label: \"#\" }, { key: \"total\", label: \"Total\" }]} />\n\n// types generated from Spring's OpenAPI spec\nimport type { components } from \"./api-types\";\ntype OrderDto = components[\"schemas\"][\"OrderDto\"];",
+     "pitfalls": [
+      "Writing API types by hand and letting them drift.",
+      "Using optional props for combinations that should be impossible.",
+      "Overusing type assertions (as) to make errors go away."
+     ],
+     "quiz": [
+      {
+       "q": "How do you keep front-end types in sync with a Spring API?",
+       "right": "Generate them from the API's OpenAPI spec",
+       "wrong": [
+        "Copy the Java classes",
+        "Use any",
+        "Re-type them each sprint"
+       ],
+       "why": "A rename then breaks the front-end build, not production."
+      },
+      {
+       "q": "What does T extends { id: number } guarantee in Table<T>?",
+       "right": "Every row has a numeric id for the key",
+       "wrong": [
+        "T is a class",
+        "T is an array",
+        "Rows are sorted"
+       ],
+       "why": "It's a generic constraint."
+      }
+     ],
+     "lang": "typescript"
+    }
+   ]
+  },
+  {
+   "id": "rx-production",
+   "level": "EXPERT",
+   "title": "Shipping React",
+   "emoji": "🚀",
+   "blurb": "Server rendering, testing, builds and deployment.",
+   "topics": [
+    {
+     "id": "rx-ssr",
+     "title": "Server rendering and Server Components",
+     "simple": "Client-side rendering ships flat-pack furniture for the customer to assemble. Server rendering delivers it assembled, so they can sit down at once; hydration is fitting the moving parts afterwards.",
+     "pro": "With server-side rendering (SSR), the server sends ready HTML for a fast first paint, and the browser then 'hydrates' it by attaching event handlers. React Server Components run only on the server, can read data directly, and send no JavaScript to the browser. Frameworks such as Next.js combine these.",
+     "inside": [
+      "Hydration expects the client's first render to match the server's HTML; differences (dates, random values, window checks) cause hydration errors.",
+      "Server Components can be async and await data directly; Client Components ('use client') handle state and interaction.",
+      "Streaming SSR sends HTML in chunks as data arrives, with Suspense boundaries showing fallbacks meanwhile.",
+      "SSR needs a Node.js (or edge) server running alongside your Spring API; a static single-page app can be served from any CDN.",
+      "Choose by need: SEO and fast first paint for public pages favour SSR; internal dashboards are often fine as a static SPA."
+     ],
+     "code": "// app/orders/page.tsx: a Server Component\nexport default async function OrdersPage() {\n  const orders: Order[] = await fetch(`${process.env.API_URL}/orders`, { cache: \"no-store\" }).then(r => r.json());\n  return <OrderTable orders={orders} />;   // no fetching code shipped to the browser\n}\n\n// components/CancelButton.tsx: a Client Component\n\"use client\";\nexport function CancelButton({ id }: { id: number }) {\n  const [busy, setBusy] = useState(false);\n  return <button disabled={busy} onClick={async () => { setBusy(true); await cancel(id); }}>Cancel</button>;\n}",
+     "pitfalls": [
+      "Using window or Date.now() during render in SSR, causing hydration mismatches.",
+      "Marking everything 'use client' and losing the benefits.",
+      "Adding SSR to an internal tool that didn't need it."
+     ],
+     "quiz": [
+      {
+       "q": "What is hydration?",
+       "right": "Attaching React's event handlers to server-rendered HTML",
+       "wrong": [
+        "Compressing HTML",
+        "Fetching data on the server",
+        "Caching in a CDN"
+       ],
+       "why": "The page becomes interactive after it."
+      },
+      {
+       "q": "What do Server Components send to the browser?",
+       "right": "Rendered output, but none of their own JavaScript",
+       "wrong": [
+        "Their full source code",
+        "Only JSON",
+        "Nothing at all"
+       ],
+       "why": "Interactive parts are Client Components."
+      }
+     ],
+     "lang": "typescript"
+    },
+    {
+     "id": "rx-testing",
+     "title": "Testing React apps",
+     "simple": "Good UI tests are a mystery shopper: they use the shop exactly like a customer would (find the button by its label, click it, read the screen) instead of checking how the shelves are bolted together.",
+     "pro": "Vitest (or Jest) with React Testing Library renders components and interacts with them the way users do, querying by role and label. Mock Service Worker fakes the API at the network level. Playwright runs full end-to-end tests in real browsers.",
+     "inside": [
+      "Testing Library queries like getByRole('button', { name: 'Pay' }) also check accessibility: if a test can't find it by role, a screen reader can't either.",
+      "userEvent simulates real interactions (typing, clicking, tabbing), firing the same sequence of events a browser would.",
+      "findBy… queries wait for async UI, so you rarely need manual waits or timers.",
+      "Mock Service Worker intercepts fetch calls, so components use their real data-fetching code against a fake API.",
+      "Keep many fast component tests, a few end-to-end tests of critical journeys, and contract tests between the front end and the Spring API."
+     ],
+     "code": "test(\"shows an error when payment is declined\", async () => {\n  server.use(http.post(\"/api/payments\", () => HttpResponse.json({ title: \"Card declined\" }, { status: 402 })));\n  render(<Checkout total={499} />);\n\n  await userEvent.click(screen.getByRole(\"button\", { name: /pay ₹499/i }));\n\n  expect(await screen.findByRole(\"alert\")).toHaveTextContent(\"Card declined\");\n});",
+     "pitfalls": [
+      "Testing implementation details like state variables or CSS classes.",
+      "Mocking fetch per test instead of at the network level.",
+      "Fixed sleeps instead of findBy queries."
+     ],
+     "quiz": [
+      {
+       "q": "Why query by role and accessible name?",
+       "right": "It tests what users and assistive tech see",
+       "wrong": [
+        "It's faster",
+        "IDs aren't allowed",
+        "It avoids rendering"
+       ],
+       "why": "Tests break only when behaviour changes."
+      },
+      {
+       "q": "What does Mock Service Worker do?",
+       "right": "Intercepts network requests and returns fake responses",
+       "wrong": [
+        "Mocks React hooks",
+        "Runs tests in parallel",
+        "Starts a real Spring server"
+       ],
+       "why": "Your real fetch code runs against it."
+      }
+     ],
+     "lang": "typescript"
+    },
+    {
+     "id": "rx-build-deploy",
+     "title": "Builds, bundles and deployment",
+     "simple": "Building a React app is packing for a trip: you leave out what you won't use (tree shaking), squeeze clothes into small bags (minifying), and put tomorrow's outfit in its own bag so you can grab it later (code splitting).",
+     "pro": "Vite serves source files natively during development and bundles them for production: tree shaking, minification, code splitting and hashed file names. The output is static files that a CDN can serve, calling your Spring API over HTTPS with CORS or through the same domain.",
+     "inside": [
+      "Hashed file names (index-3f9a1c.js) let you cache assets for a year; index.html itself should have a short cache time so new versions are picked up.",
+      "Tree shaking removes unused exports, which works best with ES modules and libraries marked side-effect free.",
+      "Environment variables prefixed VITE_ are baked into the bundle at build time and are public, so never put secrets there.",
+      "Serving the app and API under the same domain (for example /api routed to Spring by a load balancer or CDN) avoids CORS entirely.",
+      "Check bundle size in CI (for example with a visualiser) so a heavy dependency doesn't sneak in unnoticed."
+     ],
+     "code": "// vite.config.ts\nexport default defineConfig({\n  plugins: [react()],\n  server: { proxy: { \"/api\": \"http://localhost:8080\" } },   // dev: call Spring without CORS\n  build: { sourcemap: true },\n});\n\n// $ npm run build        -> dist/index.html, dist/assets/index-3f9a1c.js\n// upload dist/ to S3 + CloudFront:\n//   assets/*   Cache-Control: max-age=31536000, immutable\n//   index.html Cache-Control: no-cache",
+     "pitfalls": [
+      "Putting API keys in VITE_ variables.",
+      "Caching index.html for a long time, so users stay on old versions.",
+      "Shipping a huge dependency for one small helper."
+     ],
+     "quiz": [
+      {
+       "q": "Why can hashed asset files be cached for a year?",
+       "right": "Any change produces a new file name",
+       "wrong": [
+        "Browsers ignore cache headers",
+        "They never change",
+        "CDNs refresh them nightly"
+       ],
+       "why": "index.html points to the new names."
+      },
+      {
+       "q": "Are VITE_ environment variables secret?",
+       "right": "No, they're embedded in the public bundle",
+       "wrong": [
+        "Yes, they stay on the server",
+        "Only in production",
+        "Only if prefixed SECRET_"
+       ],
+       "why": "Anything shipped to the browser is public."
+      }
+     ],
+     "lang": "typescript"
+    }
+   ]
+  }
+ ]
+}

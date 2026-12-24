@@ -1,0 +1,698 @@
+{
+ "format": 1,
+ "version": 1,
+ "chapters": [
+  {
+   "id": "dsa-basics",
+   "level": "BEGINNER",
+   "title": "Foundations",
+   "emoji": "🧮",
+   "blurb": "Big-O, arrays and strings, hashing, stacks and queues.",
+   "topics": [
+    {
+     "id": "dsa-bigo",
+     "title": "Big-O: how cost grows",
+     "simple": "Big-O isn't about how long a job takes today; it's about what happens when the pile doubles. Reading one page is fine, reading every page for every page is not, once the book gets thick.",
+     "pro": "Big-O describes how time or memory grows with input size n, ignoring constants. Common classes: O(1), O(log n), O(n), O(n log n), O(n²), O(2ⁿ). Interviews ask for time and space complexity of your solution and expect you to improve the dominant term.",
+     "inside": [
+      "Drop constants and lower terms: 3n² + 10n + 7 is O(n²), because the n² term dominates as n grows.",
+      "A loop inside a loop over the same input is usually O(n²); halving the problem each step (binary search) gives O(log n).",
+      "Amortised cost averages over a sequence: ArrayList.add is O(1) amortised, even though an occasional resize copies everything.",
+      "Space complexity counts extra memory, including the call stack: a recursion 1,000 deep uses O(n) stack.",
+      "Rough limits help choose an approach: around 10⁸ simple operations per second means n = 10⁵ rules out O(n²) but allows O(n log n)."
+     ],
+     "code": "// O(n²): compare every pair\nboolean hasDuplicateSlow(int[] a) {\n    for (int i = 0; i < a.length; i++)\n        for (int j = i + 1; j < a.length; j++)\n            if (a[i] == a[j]) return true;\n    return false;\n}\n\n// O(n) time, O(n) space: remember what we've seen\nboolean hasDuplicate(int[] a) {\n    Set<Integer> seen = new HashSet<>();\n    for (int x : a) if (!seen.add(x)) return true;\n    return false;\n}",
+     "pitfalls": [
+      "Forgetting the cost of library calls inside loops (list.contains is O(n)).",
+      "Ignoring the recursion stack in space complexity.",
+      "Optimising constants before fixing the complexity class."
+     ],
+     "quiz": [
+      {
+       "q": "What is the complexity of 5n² + 100n?",
+       "right": "O(n²)",
+       "wrong": [
+        "O(n)",
+        "O(5n²)",
+        "O(n² + n)"
+       ],
+       "why": "Keep only the dominant term and drop constants."
+      },
+      {
+       "q": "Why is ArrayList.add O(1) amortised?",
+       "right": "Resizes double the capacity, so copying averages out",
+       "wrong": [
+        "It never resizes",
+        "It uses a linked list",
+        "It's O(log n)"
+       ],
+       "why": "Rare expensive steps are spread over many cheap ones."
+      }
+     ]
+    },
+    {
+     "id": "dsa-arrays",
+     "title": "Arrays, strings and two pointers",
+     "simple": "Two pointers are two people searching a sorted bookshelf from both ends, walking towards each other. They meet in the middle having checked every useful pair, without anyone walking the whole shelf twice.",
+     "pro": "Arrays give O(1) access by index and cache-friendly scans. Many array and string problems fall to the two-pointer pattern (opposite ends on sorted data, or a fast and a slow pointer), turning O(n²) brute force into O(n).",
+     "inside": [
+      "Contiguous memory means scanning an array is very fast in practice, because CPUs load neighbouring elements into cache together.",
+      "Inserting or deleting in the middle of an array shifts elements, so it costs O(n).",
+      "Java Strings are immutable: s += c in a loop creates a new string every time (O(n²)); use StringBuilder.",
+      "On a sorted array, the opposite-ends pattern moves the left pointer to increase a sum and the right pointer to decrease it.",
+      "The fast/slow pattern compacts arrays in place, for example removing duplicates or zeros, with O(1) extra space."
+     ],
+     "code": "// pair with a given sum in a sorted array: O(n) time, O(1) space\nint[] pairWithSum(int[] sorted, int target) {\n    int l = 0, r = sorted.length - 1;\n    while (l < r) {\n        int sum = sorted[l] + sorted[r];\n        if (sum == target) return new int[]{l, r};\n        if (sum < target) l++; else r--;\n    }\n    return new int[0];\n}\n\nboolean isPalindrome(String s) {\n    for (int i = 0, j = s.length() - 1; i < j; i++, j--)\n        if (s.charAt(i) != s.charAt(j)) return false;\n    return true;\n}",
+     "pitfalls": [
+      "String concatenation in loops.",
+      "Off-by-one errors at the ends (l < r versus l <= r).",
+      "Using two pointers on unsorted data where they don't apply."
+     ],
+     "quiz": [
+      {
+       "q": "Why does two pointers work for 'pair with sum' only on sorted input?",
+       "right": "Moving a pointer predictably raises or lowers the sum",
+       "wrong": [
+        "Sorted arrays are smaller",
+        "It needs binary search",
+        "It's required by Java"
+       ],
+       "why": "Order tells you which way to move."
+      },
+      {
+       "q": "What's the cost of s += c inside a loop of n iterations?",
+       "right": "O(n²), because each step copies the string",
+       "wrong": [
+        "O(n)",
+        "O(1)",
+        "O(log n)"
+       ],
+       "why": "Use StringBuilder for O(n)."
+      }
+     ]
+    },
+    {
+     "id": "dsa-hashing",
+     "title": "Hash maps and sets",
+     "simple": "A hash map is a cloakroom: your coat's ticket number tells the attendant exactly which hook to go to, so finding it takes the same time whether there are ten coats or ten thousand.",
+     "pro": "Hash maps and sets give average O(1) insert, lookup and delete by hashing the key to a bucket. They're the most common tool for turning a brute-force interview solution into a linear one: counting, finding complements, grouping and deduplicating.",
+     "inside": [
+      "hashCode picks the bucket and equals confirms the match; keys must implement both consistently, and must not change while in the map.",
+      "Collisions share a bucket; Java's HashMap turns long bucket chains into balanced trees, so the worst case is O(log n), not O(n).",
+      "When the map passes its load factor (0.75 by default) it doubles its table and re-buckets every entry.",
+      "HashMap has no order; LinkedHashMap keeps insertion order (and can act as an LRU cache); TreeMap keeps keys sorted with O(log n) operations.",
+      "Classic patterns: frequency counts (merge(k, 1, Integer::sum)), complement lookup (two-sum), and grouping by a canonical key (sorted letters for anagrams)."
+     ],
+     "code": "// two-sum on unsorted input: O(n)\nint[] twoSum(int[] nums, int target) {\n    Map<Integer, Integer> indexOf = new HashMap<>();\n    for (int i = 0; i < nums.length; i++) {\n        Integer j = indexOf.get(target - nums[i]);   // have we seen the complement?\n        if (j != null) return new int[]{j, i};\n        indexOf.put(nums[i], i);\n    }\n    return new int[0];\n}\n\nMap<String, List<String>> groupAnagrams(List<String> words) {\n    return words.stream().collect(Collectors.groupingBy(w -> { char[] c = w.toCharArray(); Arrays.sort(c); return new String(c); }));\n}",
+     "pitfalls": [
+      "Using mutable objects as keys and changing them.",
+      "Overriding equals without hashCode.",
+      "Assuming HashMap iteration order is stable."
+     ],
+     "quiz": [
+      {
+       "q": "What's the average lookup cost in a HashMap?",
+       "right": "O(1)",
+       "wrong": [
+        "O(log n)",
+        "O(n)",
+        "O(n log n)"
+       ],
+       "why": "Hashing goes straight to the bucket."
+      },
+      {
+       "q": "Which map keeps keys sorted?",
+       "right": "TreeMap",
+       "wrong": [
+        "HashMap",
+        "LinkedHashMap",
+        "ConcurrentHashMap"
+       ],
+       "why": "It's a red-black tree with O(log n) operations."
+      }
+     ]
+    },
+    {
+     "id": "dsa-stacks-queues",
+     "title": "Stacks, queues and deques",
+     "simple": "A stack is a pile of plates: you take the one you put down last. A queue is a ticket line: whoever came first is served first. A deque is a line with doors at both ends.",
+     "pro": "A stack (LIFO) supports push and pop in O(1); a queue (FIFO) supports offer and poll in O(1). In Java, ArrayDeque implements both and is preferred over the legacy Stack class. Stacks power matching brackets, undo, and monotonic-stack problems; queues power BFS and scheduling.",
+     "inside": [
+      "ArrayDeque is a growable circular array: no locking (unlike Stack, which extends Vector) and no node allocations (unlike LinkedList).",
+      "The call stack is a stack too, which is why any recursion can be rewritten with an explicit stack.",
+      "A monotonic stack keeps elements in increasing or decreasing order and answers 'next greater element' questions for every item in O(n) total.",
+      "A queue gives level-by-level order, which is exactly what breadth-first search needs.",
+      "A deque can hold the current window's candidates in the sliding-window-maximum problem, giving O(n) instead of O(n·k)."
+     ],
+     "code": "boolean balanced(String s) {\n    Deque<Character> stack = new ArrayDeque<>();\n    for (char c : s.toCharArray()) {\n        if (c == '(' || c == '[' || c == '{') stack.push(c);\n        else {\n            if (stack.isEmpty()) return false;\n            char open = stack.pop();\n            if ((c == ')' && open != '(') || (c == ']' && open != '[') || (c == '}' && open != '{')) return false;\n        }\n    }\n    return stack.isEmpty();\n}",
+     "pitfalls": [
+      "Using java.util.Stack or LinkedList where ArrayDeque fits.",
+      "Popping without checking for empty.",
+      "Forgetting the final 'stack is empty' check."
+     ],
+     "quiz": [
+      {
+       "q": "Which Java class is the usual choice for both stack and queue?",
+       "right": "ArrayDeque",
+       "wrong": [
+        "Stack",
+        "Vector",
+        "TreeSet"
+       ],
+       "why": "It's fast and allocation-light."
+      },
+      {
+       "q": "Which search uses a queue?",
+       "right": "Breadth-first search",
+       "wrong": [
+        "Depth-first search",
+        "Binary search",
+        "Merge sort"
+       ],
+       "why": "FIFO order visits nodes level by level."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "dsa-core",
+   "level": "INTERMEDIATE",
+   "title": "Core techniques",
+   "emoji": "🛠️",
+   "blurb": "Linked lists, sorting, binary search, recursion and sliding windows.",
+   "topics": [
+    {
+     "id": "dsa-linked-lists",
+     "title": "Linked lists",
+     "simple": "A linked list is a treasure hunt: each clue tells you where the next one is. You can add a clue anywhere instantly if you're standing there, but finding clue number 500 means following 499 clues first.",
+     "pro": "A linked list stores nodes that point to the next (and, if doubly linked, previous) node. Insertion and removal at a known node are O(1); access by index is O(n). Interview questions test pointer manipulation: reversing, merging, finding the middle and detecting cycles.",
+     "inside": [
+      "Every node is a separate object, so linked lists use more memory and are less cache-friendly than arrays; ArrayList usually wins in practice.",
+      "A dummy (sentinel) head node removes special cases for inserting or deleting at the front.",
+      "Fast and slow pointers find the middle (slow moves 1, fast moves 2) and detect cycles (Floyd's algorithm: they meet only if there's a loop).",
+      "Reversing in place needs three pointers: previous, current and next, updated in that order.",
+      "LinkedHashMap combines a hash map with a doubly linked list, which gives an O(1) LRU cache."
+     ],
+     "code": "ListNode reverse(ListNode head) {\n    ListNode prev = null, cur = head;\n    while (cur != null) {\n        ListNode next = cur.next;   // remember the rest\n        cur.next = prev;            // flip the pointer\n        prev = cur;\n        cur = next;\n    }\n    return prev;\n}\n\nboolean hasCycle(ListNode head) {\n    ListNode slow = head, fast = head;\n    while (fast != null && fast.next != null) {\n        slow = slow.next; fast = fast.next.next;\n        if (slow == fast) return true;\n    }\n    return false;\n}",
+     "pitfalls": [
+      "Losing the rest of the list by overwriting next too early.",
+      "Null checks missing on fast.next.",
+      "Choosing LinkedList in Java for random access."
+     ],
+     "quiz": [
+      {
+       "q": "How do you find the middle of a list in one pass?",
+       "right": "Move a slow pointer 1 step and a fast pointer 2 steps",
+       "wrong": [
+        "Count, then walk again",
+        "Binary search",
+        "Use a stack"
+       ],
+       "why": "When fast reaches the end, slow is in the middle."
+      },
+      {
+       "q": "What's the cost of getting the k-th element?",
+       "right": "O(k)",
+       "wrong": [
+        "O(1)",
+        "O(log k)",
+        "O(k²)"
+       ],
+       "why": "You must follow k links."
+      }
+     ]
+    },
+    {
+     "id": "dsa-sorting",
+     "title": "Sorting",
+     "simple": "Merge sort is dealing a deck to two friends, having each sort their half, then merging the two neat piles by always taking the smaller top card. Quicksort is picking one card and throwing smaller ones left and bigger ones right.",
+     "pro": "Comparison sorts can't beat O(n log n) in the worst case. Merge sort is O(n log n) and stable but needs O(n) extra space; quicksort is O(n log n) on average, in place, but O(n²) in the worst case. Java sorts primitives with dual-pivot quicksort and objects with TimSort.",
+     "inside": [
+      "Stable sorts keep equal elements in their original order, which matters when sorting by one key after another.",
+      "TimSort (Java's sort for objects) finds already-sorted runs and merges them, so nearly sorted data sorts in close to O(n).",
+      "Arrays.sort(int[]) uses dual-pivot quicksort: not stable, but stability doesn't matter for primitives.",
+      "Counting sort and radix sort aren't comparison sorts; for small integer ranges they run in O(n + k).",
+      "Many interview problems become easy after sorting first (meeting rooms, merge intervals, two pointers), costing O(n log n)."
+     ],
+     "code": "// merge overlapping intervals: sort by start, then sweep\nint[][] merge(int[][] intervals) {\n    Arrays.sort(intervals, Comparator.comparingInt(a -> a[0]));\n    List<int[]> out = new ArrayList<>();\n    for (int[] cur : intervals) {\n        if (out.isEmpty() || out.get(out.size() - 1)[1] < cur[0]) out.add(cur);\n        else out.get(out.size() - 1)[1] = Math.max(out.get(out.size() - 1)[1], cur[1]);\n    }\n    return out.toArray(new int[0][]);\n}",
+     "pitfalls": [
+      "Comparators that subtract (a - b) and overflow.",
+      "Assuming quicksort is always O(n log n).",
+      "Re-sorting inside a loop."
+     ],
+     "quiz": [
+      {
+       "q": "Which sort does Java use for List<Order>?",
+       "right": "TimSort (stable)",
+       "wrong": [
+        "Quicksort",
+        "Bubble sort",
+        "Heap sort"
+       ],
+       "why": "Objects use a stable merge-based sort."
+      },
+      {
+       "q": "Why is (a, b) -> a - b a risky comparator?",
+       "right": "Subtraction can overflow for large values",
+       "wrong": [
+        "It's slower",
+        "It isn't stable",
+        "It sorts descending"
+       ],
+       "why": "Use Integer.compare(a, b)."
+      }
+     ]
+    },
+    {
+     "id": "dsa-binary-search",
+     "title": "Binary search",
+     "simple": "Guessing a number from 1 to 1,000 by asking 'higher or lower?' takes at most ten questions if you always guess the middle. Binary search is that game, played on anything sorted.",
+     "pro": "Binary search halves a sorted search space each step, so it runs in O(log n). Beyond finding a value, it finds boundaries (first position where a condition becomes true) and can search over the answer itself, for example the smallest capacity that ships everything in D days.",
+     "inside": [
+      "Write mid as lo + (hi - lo) / 2 to avoid integer overflow when lo + hi exceeds Integer.MAX_VALUE.",
+      "Boundary searches look for the first index where a monotonic condition flips from false to true; most bugs are off-by-one errors in the loop condition or the update.",
+      "'Binary search on the answer' works whenever feasibility is monotonic: if capacity C works, any C larger works too.",
+      "Collections.binarySearch and Arrays.binarySearch return -(insertion point) - 1 when the key isn't found, which tells you where it would go.",
+      "Rotated sorted arrays can still be searched in O(log n), because one half around mid is always sorted."
+     ],
+     "code": "// first index whose value is >= target (lower bound)\nint lowerBound(int[] a, int target) {\n    int lo = 0, hi = a.length;              // answer is in [lo, hi]\n    while (lo < hi) {\n        int mid = lo + (hi - lo) / 2;\n        if (a[mid] >= target) hi = mid; else lo = mid + 1;\n    }\n    return lo;\n}\n\n// smallest ship capacity that delivers all weights within `days`\nint shipWithin(int[] w, int days) {\n    int lo = Arrays.stream(w).max().getAsInt(), hi = Arrays.stream(w).sum();\n    while (lo < hi) { int mid = lo + (hi - lo) / 2; if (daysNeeded(w, mid) <= days) hi = mid; else lo = mid + 1; }\n    return lo;\n}",
+     "pitfalls": [
+      "(lo + hi) / 2 overflowing.",
+      "Infinite loops when lo = mid never moves.",
+      "Using binary search on unsorted data."
+     ],
+     "quiz": [
+      {
+       "q": "How many steps to search 1,000,000 sorted items?",
+       "right": "About 20",
+       "wrong": [
+        "About 1,000",
+        "About 100",
+        "1,000,000"
+       ],
+       "why": "2²⁰ is just over a million."
+      },
+      {
+       "q": "When can you binary search on the answer?",
+       "right": "When feasibility is monotonic in the answer",
+       "wrong": [
+        "Only on sorted arrays",
+        "Only for integers below 1,000",
+        "Never in interviews"
+       ],
+       "why": "If C works, every bigger C works too."
+      }
+     ]
+    },
+    {
+     "id": "dsa-recursion",
+     "title": "Recursion and backtracking",
+     "simple": "Backtracking is exploring a maze with chalk: at each fork you pick a path, mark it, and if it dead-ends you walk back to the last fork, rub out the mark, and try the next path.",
+     "pro": "Recursion solves a problem by solving smaller copies of it, with a base case to stop. Backtracking builds candidates step by step, recursing into each choice and undoing it afterwards. It generates subsets, permutations and combinations, and solves puzzles like N-Queens and Sudoku.",
+     "inside": [
+      "Every call gets its own stack frame; deep recursion (tens of thousands of levels in Java) throws StackOverflowError, so very deep problems need iteration.",
+      "The shape of backtracking is always: choose, recurse, un-choose. Forgetting the un-choose step corrupts later branches.",
+      "Pruning (stopping early when a partial answer can't work) is what makes backtracking practical.",
+      "Subsets of n items have 2ⁿ results and permutations have n!, so the output size alone sets the time complexity.",
+      "When the same sub-problem is solved again and again, add memoisation and you've got dynamic programming."
+     ],
+     "code": "List<List<Integer>> subsets(int[] nums) {\n    List<List<Integer>> out = new ArrayList<>();\n    backtrack(nums, 0, new ArrayList<>(), out);\n    return out;\n}\n\nvoid backtrack(int[] nums, int start, List<Integer> path, List<List<Integer>> out) {\n    out.add(new ArrayList<>(path));             // copy the current subset\n    for (int i = start; i < nums.length; i++) {\n        path.add(nums[i]);                      // choose\n        backtrack(nums, i + 1, path, out);      // explore\n        path.remove(path.size() - 1);           // un-choose\n    }\n}",
+     "pitfalls": [
+      "Adding path itself instead of a copy, so every result ends up identical.",
+      "No base case, causing infinite recursion.",
+      "Forgetting to undo the choice."
+     ],
+     "quiz": [
+      {
+       "q": "Why add new ArrayList<>(path) instead of path?",
+       "right": "path keeps changing; you need a snapshot",
+       "wrong": [
+        "It's faster",
+        "Java requires it",
+        "To sort the result"
+       ],
+       "why": "Otherwise every stored result points to the same list."
+      },
+      {
+       "q": "How many subsets does a set of n items have?",
+       "right": "2ⁿ",
+       "wrong": [
+        "n²",
+        "n!",
+        "2n"
+       ],
+       "why": "Each item is either in or out."
+      }
+     ]
+    },
+    {
+     "id": "dsa-sliding-window",
+     "title": "Sliding window and prefix sums",
+     "simple": "A sliding window is a train window: as the train moves, one view slides in on one side and one slides out on the other. You don't repaint the whole scene; you just update the edges.",
+     "pro": "A sliding window keeps a range [l, r] over an array or string and updates its state incrementally as r grows and l shrinks, solving 'longest/shortest substring or subarray with a property' in O(n). Prefix sums answer any range-sum query in O(1) after O(n) preparation.",
+     "inside": [
+      "Variable-size windows grow r every step and shrink l only while the window breaks the rule, so each index enters and leaves once: O(n) total.",
+      "The window's state is usually a count map or a running sum, updated in O(1) per step.",
+      "Prefix sums: pre[i] is the sum of the first i items, so sum(l..r) = pre[r + 1] − pre[l].",
+      "Prefix sums plus a hash map count subarrays with sum k, even with negative numbers, where a sliding window wouldn't work.",
+      "In system design, rate limiters use sliding windows over time in exactly the same way."
+     ],
+     "code": "// longest substring without repeating characters\nint longestUnique(String s) {\n    Map<Character, Integer> last = new HashMap<>();\n    int best = 0;\n    for (int l = 0, r = 0; r < s.length(); r++) {\n        char c = s.charAt(r);\n        if (last.containsKey(c) && last.get(c) >= l) l = last.get(c) + 1;   // shrink past the repeat\n        last.put(c, r);\n        best = Math.max(best, r - l + 1);\n    }\n    return best;\n}",
+     "pitfalls": [
+      "Recomputing the whole window each step (back to O(n·k)).",
+      "Using a sliding window with negative numbers where shrinking doesn't help.",
+      "Off-by-one errors in window length (r - l + 1)."
+     ],
+     "quiz": [
+      {
+       "q": "Why is a variable sliding window O(n)?",
+       "right": "Each index is added once and removed at most once",
+       "wrong": [
+        "It uses binary search",
+        "It sorts first",
+        "It only checks half the array"
+       ],
+       "why": "Both pointers only move forward."
+      },
+      {
+       "q": "With prefix sums, what's sum(l..r)?",
+       "right": "pre[r + 1] − pre[l]",
+       "wrong": [
+        "pre[r] − pre[l]",
+        "pre[r] + pre[l]",
+        "pre[l] − pre[r]"
+       ],
+       "why": "pre[i] holds the sum of the first i items."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "dsa-structures",
+   "level": "ADVANCED",
+   "title": "Trees, heaps, graphs and DP",
+   "emoji": "🌳",
+   "blurb": "The structures and techniques behind most medium and hard questions.",
+   "topics": [
+    {
+     "id": "dsa-trees",
+     "title": "Binary trees and binary search trees",
+     "simple": "A binary search tree is a library where every shelf has a sign: smaller numbers to the left, bigger to the right. Following the signs, you reach any book after a handful of turns, as long as the shelves are balanced.",
+     "pro": "A binary tree node has up to two children. Traversals are preorder, inorder, postorder (depth-first) and level order (breadth-first). In a binary search tree, inorder traversal yields sorted order and lookups are O(height): O(log n) if balanced, O(n) if it degenerates into a line.",
+     "inside": [
+      "Most tree questions are a recursive function returning something about a subtree (height, sum, is-valid), combined at the parent.",
+      "Inorder traversal of a BST visits keys in sorted order, the basis for 'k-th smallest' and validation problems.",
+      "Validating a BST needs bounds passed down (min, max), not just comparing each node with its children.",
+      "Self-balancing trees (red-black trees in Java's TreeMap, B-trees in databases) keep the height logarithmic.",
+      "Level-order traversal uses a queue and processes one level at a time by reading the queue size before each level."
+     ],
+     "code": "int height(TreeNode n) {\n    if (n == null) return 0;\n    return 1 + Math.max(height(n.left), height(n.right));\n}\n\nboolean isBst(TreeNode n, long min, long max) {\n    if (n == null) return true;\n    if (n.val <= min || n.val >= max) return false;\n    return isBst(n.left, min, n.val) && isBst(n.right, n.val, max);\n}\n// call: isBst(root, Long.MIN_VALUE, Long.MAX_VALUE)",
+     "pitfalls": [
+      "Validating a BST by comparing only parent and child.",
+      "Assuming every BST is balanced.",
+      "Recursing on huge, skewed trees and overflowing the stack."
+     ],
+     "quiz": [
+      {
+       "q": "What does inorder traversal of a BST give?",
+       "right": "The keys in sorted order",
+       "wrong": [
+        "Reverse order",
+        "Level order",
+        "Random order"
+       ],
+       "why": "Left, node, right."
+      },
+      {
+       "q": "What's the worst-case lookup in an unbalanced BST?",
+       "right": "O(n)",
+       "wrong": [
+        "O(log n)",
+        "O(1)",
+        "O(n log n)"
+       ],
+       "why": "Insert sorted keys and it becomes a linked list."
+      }
+     ]
+    },
+    {
+     "id": "dsa-heaps",
+     "title": "Heaps and priority queues",
+     "simple": "A heap is a hospital emergency room: no matter the order people arrive, the most urgent patient is always seen next, and the triage nurse only needs a quick re-check after each one.",
+     "pro": "A binary heap keeps the smallest (or largest) element at the root, with O(log n) insert and remove and O(1) peek. Java's PriorityQueue is a min-heap. Heaps solve top-k problems, merging k sorted lists, scheduling and running medians.",
+     "inside": [
+      "A heap is stored in an array: the children of index i are at 2i + 1 and 2i + 2, so there are no node objects.",
+      "Insert adds at the end and 'sifts up'; removing the root moves the last element to the top and 'sifts down'. Both are O(log n).",
+      "Top-k largest uses a min-heap of size k: push each item, pop when size exceeds k. That's O(n log k), better than sorting everything.",
+      "Two heaps (a max-heap for the lower half, a min-heap for the upper half) keep a running median.",
+      "Building a heap from n items at once costs O(n), not O(n log n)."
+     ],
+     "code": "// k most frequent words\nList<String> topK(List<String> words, int k) {\n    Map<String, Integer> count = new HashMap<>();\n    for (String w : words) count.merge(w, 1, Integer::sum);\n\n    PriorityQueue<Map.Entry<String, Integer>> heap = new PriorityQueue<>(Map.Entry.comparingByValue());   // min-heap\n    for (var e : count.entrySet()) {\n        heap.offer(e);\n        if (heap.size() > k) heap.poll();          // drop the least frequent\n    }\n    List<String> out = new ArrayList<>();\n    while (!heap.isEmpty()) out.add(0, heap.poll().getKey());\n    return out;\n}",
+     "pitfalls": [
+      "Sorting everything when you only need the top k.",
+      "Forgetting PriorityQueue is a min-heap by default.",
+      "Expecting iteration over a PriorityQueue to be sorted."
+     ],
+     "quiz": [
+      {
+       "q": "What's the cost of top-k with a size-k min-heap over n items?",
+       "right": "O(n log k)",
+       "wrong": [
+        "O(n log n)",
+        "O(k log n)",
+        "O(n²)"
+       ],
+       "why": "The heap never grows beyond k."
+      },
+      {
+       "q": "Is iterating over a PriorityQueue in sorted order?",
+       "right": "No, only poll() returns items in order",
+       "wrong": [
+        "Yes",
+        "Only for integers",
+        "Only after sort()"
+       ],
+       "why": "The array is heap-ordered, not sorted."
+      }
+     ]
+    },
+    {
+     "id": "dsa-graphs",
+     "title": "Graphs: BFS and DFS",
+     "simple": "A graph is a city map. Breadth-first search explores like ripples in a pond, every street one block away, then two blocks; depth-first search is a stubborn explorer who follows one road to its end before trying another.",
+     "pro": "Graphs are nodes connected by edges, stored as adjacency lists. BFS (with a queue) finds shortest paths in unweighted graphs; DFS (recursion or a stack) finds connected components, cycles and paths. Both run in O(V + E). Grids are graphs where each cell connects to its neighbours.",
+     "inside": [
+      "Always track visited nodes; without it, cycles cause infinite loops.",
+      "BFS visits nodes in order of distance, so the first time it reaches the target is the shortest path in steps.",
+      "Counting islands in a grid is counting connected components: start a DFS or BFS from each unvisited land cell.",
+      "Adjacency lists use O(V + E) memory; an adjacency matrix uses O(V²) and only suits dense graphs.",
+      "Microservice call graphs, Kafka topic flows and dependency trees are graphs too; cycle detection finds circular dependencies."
+     ],
+     "code": "// fewest moves from start to target in a grid (0 = open, 1 = wall)\nint shortestPath(int[][] g, int[] start, int[] target) {\n    int[][] dirs = {{1,0},{-1,0},{0,1},{0,-1}};\n    boolean[][] seen = new boolean[g.length][g[0].length];\n    Deque<int[]> q = new ArrayDeque<>();\n    q.add(new int[]{start[0], start[1], 0}); seen[start[0]][start[1]] = true;\n    while (!q.isEmpty()) {\n        int[] c = q.poll();\n        if (c[0] == target[0] && c[1] == target[1]) return c[2];\n        for (int[] d : dirs) {\n            int r = c[0] + d[0], k = c[1] + d[1];\n            if (r >= 0 && k >= 0 && r < g.length && k < g[0].length && g[r][k] == 0 && !seen[r][k]) {\n                seen[r][k] = true; q.add(new int[]{r, k, c[2] + 1});\n            }\n        }\n    }\n    return -1;\n}",
+     "pitfalls": [
+      "Marking nodes visited when dequeued instead of when enqueued (duplicates in the queue).",
+      "Using DFS for shortest paths in unweighted graphs.",
+      "Recursion depth problems on very large grids."
+     ],
+     "quiz": [
+      {
+       "q": "Which search finds the shortest path in an unweighted graph?",
+       "right": "Breadth-first search",
+       "wrong": [
+        "Depth-first search",
+        "Binary search",
+        "Dijkstra only"
+       ],
+       "why": "BFS explores in order of distance."
+      },
+      {
+       "q": "What is the time complexity of BFS?",
+       "right": "O(V + E)",
+       "wrong": [
+        "O(V²)",
+        "O(E log V)",
+        "O(V log V)"
+       ],
+       "why": "Each node and edge is processed once."
+      }
+     ]
+    },
+    {
+     "id": "dsa-dp",
+     "title": "Dynamic programming",
+     "simple": "Dynamic programming is doing your tax return with a notebook: every sub-total you work out goes in the notebook, so when another line needs it you look it up instead of adding the receipts again.",
+     "pro": "Dynamic programming solves problems with overlapping sub-problems and optimal substructure by storing sub-results. Top-down uses recursion with memoisation; bottom-up fills a table in order. The key is defining the state (what dp[i] means) and the transition between states.",
+     "inside": [
+      "The recipe: define the state, write the recurrence, set the base cases, choose the order of computation, then read off the answer.",
+      "Naive recursive Fibonacci is O(2ⁿ); with memoisation it's O(n), because each sub-problem is computed once.",
+      "Many 1D problems (climbing stairs, house robber) only look back one or two steps, so the table shrinks to two variables: O(1) space.",
+      "Classic 2D problems: longest common subsequence, edit distance and 0/1 knapsack, each with dp[i][j] over two dimensions.",
+      "If a greedy choice can be proven optimal, it's simpler; if a counterexample exists (coin change with odd coins), use DP."
+     ],
+     "code": "// fewest coins to make `amount`; -1 if impossible\nint coinChange(int[] coins, int amount) {\n    int[] dp = new int[amount + 1];        // dp[a] = fewest coins for amount a\n    Arrays.fill(dp, Integer.MAX_VALUE);\n    dp[0] = 0;\n    for (int a = 1; a <= amount; a++)\n        for (int c : coins)\n            if (c <= a && dp[a - c] != Integer.MAX_VALUE)\n                dp[a] = Math.min(dp[a], dp[a - c] + 1);\n    return dp[amount] == Integer.MAX_VALUE ? -1 : dp[amount];\n}",
+     "pitfalls": [
+      "Jumping to code without defining what dp[i] means.",
+      "Using greedy where it isn't provably optimal.",
+      "Wrong base cases, often at 0."
+     ],
+     "quiz": [
+      {
+       "q": "What two properties make a problem suitable for DP?",
+       "right": "Overlapping sub-problems and optimal substructure",
+       "wrong": [
+        "Sorted input and no duplicates",
+        "Recursion and loops",
+        "Small input and big output"
+       ],
+       "why": "Otherwise plain recursion or greedy may be better."
+      },
+      {
+       "q": "Why does greedy fail for coins {1, 3, 4} and amount 6?",
+       "right": "Greedy picks 4+1+1 (3 coins) but 3+3 needs 2",
+       "wrong": [
+        "It doesn't fail",
+        "4 is too big",
+        "Greedy can't use 1"
+       ],
+       "why": "A counterexample means use DP."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "dsa-expert",
+   "level": "EXPERT",
+   "title": "Advanced algorithms and interviews",
+   "emoji": "🏆",
+   "blurb": "Shortest paths, tries, union-find and how to run the interview.",
+   "topics": [
+    {
+     "id": "dsa-shortest-paths",
+     "title": "Dijkstra and topological sort",
+     "simple": "Dijkstra is a delivery rider who always heads next to the nearest place not yet visited, updating the best-known distance to each neighbour. Topological sort is getting dressed: socks before shoes, whatever order you pick the rest.",
+     "pro": "Dijkstra's algorithm finds shortest paths from one source in graphs with non-negative weights, using a priority queue in O((V + E) log V). Topological sort orders a directed acyclic graph so every edge points forward; Kahn's algorithm does it with in-degrees and a queue, and detects cycles.",
+     "inside": [
+      "Dijkstra pops the closest unsettled node; once popped, its distance is final, which is why negative edges break it (Bellman-Ford handles those).",
+      "Java's PriorityQueue has no decrease-key, so the usual approach pushes a new entry and skips stale ones when popped.",
+      "Kahn's algorithm repeatedly removes nodes with in-degree 0; if some nodes are never removed, the graph has a cycle.",
+      "Build systems, course schedules, database migrations and Spring's bean creation order are all topological sorts.",
+      "A* adds a heuristic to Dijkstra, guiding the search towards the goal; it's what maps and games use."
+     ],
+     "code": "// course order: -1 entries mean a cycle (impossible)\nList<Integer> order(int n, int[][] prereq) {          // prereq[i] = {course, needs}\n    List<List<Integer>> next = new ArrayList<>();\n    int[] indeg = new int[n];\n    for (int i = 0; i < n; i++) next.add(new ArrayList<>());\n    for (int[] p : prereq) { next.get(p[1]).add(p[0]); indeg[p[0]]++; }\n    Deque<Integer> q = new ArrayDeque<>();\n    for (int i = 0; i < n; i++) if (indeg[i] == 0) q.add(i);\n    List<Integer> out = new ArrayList<>();\n    while (!q.isEmpty()) {\n        int c = q.poll(); out.add(c);\n        for (int m : next.get(c)) if (--indeg[m] == 0) q.add(m);\n    }\n    return out.size() == n ? out : List.of(-1);\n}",
+     "pitfalls": [
+      "Using Dijkstra with negative edge weights.",
+      "Not skipping stale priority-queue entries.",
+      "Forgetting to detect cycles in topological sort."
+     ],
+     "quiz": [
+      {
+       "q": "Why can't Dijkstra handle negative edges?",
+       "right": "A settled node's distance could later get shorter",
+       "wrong": [
+        "It's too slow",
+        "Priority queues reject negatives",
+        "It only works on trees"
+       ],
+       "why": "Use Bellman-Ford instead."
+      },
+      {
+       "q": "How does Kahn's algorithm detect a cycle?",
+       "right": "Some nodes never reach in-degree 0",
+       "wrong": [
+        "The queue overflows",
+        "A node is visited twice",
+        "It throws an exception"
+       ],
+       "why": "Their count falls short of n."
+      }
+     ]
+    },
+    {
+     "id": "dsa-tries-union-find",
+     "title": "Tries and union-find",
+     "simple": "A trie is a phone's autocomplete tree: each letter you type takes you one branch deeper, so all words starting with 'ca' hang off the same branch. Union-find is a set of friend groups where you only need to ask each person who their group leader is.",
+     "pro": "A trie stores strings by shared prefixes, giving O(length) insert and prefix search, ideal for autocomplete and word games. Union-find (disjoint set union) tracks which elements belong to the same group, with nearly O(1) union and find using path compression and union by rank.",
+     "inside": [
+      "Each trie node holds children (an array of 26 for lowercase letters, or a map) and an end-of-word flag.",
+      "A trie's search cost depends on the word's length, not on how many words are stored.",
+      "Union-find stores a parent array; find follows parents to the root, and path compression points every visited node straight at the root.",
+      "With path compression and union by rank, operations cost the inverse Ackermann function, which is at most 4 for any practical input.",
+      "Union-find powers Kruskal's minimum spanning tree, counting connected components as edges arrive, and detecting cycles in undirected graphs."
+     ],
+     "code": "class UnionFind {\n    private final int[] parent, rank;\n    UnionFind(int n) { parent = new int[n]; rank = new int[n]; for (int i = 0; i < n; i++) parent[i] = i; }\n\n    int find(int x) { return parent[x] == x ? x : (parent[x] = find(parent[x])); }   // path compression\n\n    boolean union(int a, int b) {\n        int ra = find(a), rb = find(b);\n        if (ra == rb) return false;                       // already connected\n        if (rank[ra] < rank[rb]) { int t = ra; ra = rb; rb = t; }\n        parent[rb] = ra;\n        if (rank[ra] == rank[rb]) rank[ra]++;\n        return true;\n    }\n}",
+     "pitfalls": [
+      "Forgetting the end-of-word flag in a trie.",
+      "Union-find without path compression on large inputs.",
+      "Using a trie where a HashSet of words is enough."
+     ],
+     "quiz": [
+      {
+       "q": "What does a trie's prefix search cost depend on?",
+       "right": "The length of the prefix",
+       "wrong": [
+        "The number of stored words",
+        "The alphabet size squared",
+        "log n"
+       ],
+       "why": "It walks one node per character."
+      },
+      {
+       "q": "What does path compression do?",
+       "right": "Points visited nodes directly at the root",
+       "wrong": [
+        "Deletes nodes",
+        "Sorts the parent array",
+        "Merges two sets"
+       ],
+       "why": "Later finds become almost O(1)."
+      }
+     ]
+    },
+    {
+     "id": "dsa-interview",
+     "title": "Solving coding interview problems",
+     "simple": "A coding interview is a cooking show, not a written exam: the judges care how you think out loud, taste as you go and fix mistakes, as much as the final dish.",
+     "pro": "A repeatable process works: clarify the problem and constraints, work through examples, say a brute-force approach and its complexity, improve it by recognising a pattern, then code cleanly, test with edge cases and state the final complexity.",
+     "inside": [
+      "Constraints hint at the expected complexity: n ≤ 20 suggests exponential backtracking, n ≤ 10⁵ suggests O(n log n) or O(n), and sorted input suggests binary search or two pointers.",
+      "Pattern spotting: 'k-th largest' suggests a heap, 'contiguous subarray' a sliding window or prefix sums, 'all combinations' backtracking, 'shortest path' BFS, 'optimal count or ways' DP.",
+      "Talk through trade-offs: 'This is O(n) time and O(n) space; I could save space by sorting in place at O(n log n) time.'",
+      "Test by hand with a normal case and edge cases: empty input, one element, duplicates, negatives, very large values.",
+      "Clean code matters: clear names, small helper functions, and no clever tricks you can't explain."
+     ],
+     "code": "/*\n * 1. Clarify: inputs, outputs, constraints (n ≤ 10^5, values can be negative?)\n * 2. Examples: [2,7,11,15], target 9 -> [0,1]\n * 3. Brute force: check all pairs, O(n^2)\n * 4. Better: hash map of value -> index, O(n) time, O(n) space\n * 5. Code it, then dry-run the example\n * 6. Edge cases: no answer, duplicates [3,3] target 6, negatives\n * 7. State the final complexity\n */",
+     "pitfalls": [
+      "Coding immediately without clarifying.",
+      "Silence while thinking; the interviewer can't help or give credit.",
+      "Skipping tests and edge cases at the end."
+     ],
+     "quiz": [
+      {
+       "q": "Constraints say n ≤ 20. What does that suggest?",
+       "right": "An exponential approach like backtracking is acceptable",
+       "wrong": [
+        "You need O(log n)",
+        "DP is impossible",
+        "Sorting is required"
+       ],
+       "why": "2²⁰ is about a million operations."
+      },
+      {
+       "q": "'Contiguous subarray with a sum or length condition' usually suggests…",
+       "right": "Sliding window or prefix sums",
+       "wrong": [
+        "A trie",
+        "Union-find",
+        "Topological sort"
+       ],
+       "why": "Contiguous ranges are their speciality."
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

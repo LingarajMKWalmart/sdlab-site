@@ -1,0 +1,723 @@
+{
+ "format": 1,
+ "version": 1,
+ "chapters": [
+  {
+   "id": "lx-shell",
+   "level": "BEGINNER",
+   "title": "The shell and files",
+   "emoji": "💻",
+   "blurb": "Navigating, files, permissions and pipes.",
+   "topics": [
+    {
+     "id": "lx-shell-basics",
+     "title": "The shell: navigating and running commands",
+     "simple": "Talking to the computer in short typed sentences instead of clicking around. Each sentence is a command, and the shell is the assistant who reads it and gets it done.",
+     "pro": "A shell (bash, zsh) reads commands, expands variables and wildcards, finds programs on the PATH and runs them as processes. Core commands: pwd, ls, cd, cp, mv, rm, mkdir, cat, less, head, tail, grep, find, man. Everything you type follows the pattern: command, options, arguments.",
+     "inside": [
+      "The shell expands *.log, ~ and $VAR before the program ever runs; the program receives the already-expanded list of arguments.",
+      "PATH is a colon-separated list of folders searched in order for a command; `which java` shows which one wins.",
+      "Exit codes report success (0) or failure (non-zero); `$?` holds the last one, and `&&` / `||` chain commands on success or failure.",
+      "Quotes matter: double quotes allow $VAR expansion, single quotes keep text literal, and unquoted variables split on spaces.",
+      "Tab completion, Ctrl+R (search history) and `!!` (repeat last command) save more time than any alias."
+     ],
+     "code": "pwd                          # where am I?\nls -lah /var/log             # long listing, all files, human sizes\ncd ~/projects/shop\nmkdir -p build/reports       # create nested folders\ncp -r src backup-src\nmv report.txt build/reports/\ntail -f logs/app.log         # follow a growing log\nfind . -name \"*.java\" -mtime -1   # Java files changed in the last day\nman grep                     # the manual\n\nmvn -q test && echo \"tests passed\" || echo \"tests failed\"",
+     "pitfalls": [
+      "rm -rf with a variable that might be empty (rm -rf \"$DIR\"/ can become rm -rf /).",
+      "Unquoted variables with spaces.",
+      "Ignoring exit codes in scripts."
+     ],
+     "quiz": [
+      {
+       "q": "What does exit code 0 mean?",
+       "right": "Success",
+       "wrong": [
+        "Failure",
+        "Still running",
+        "Permission denied"
+       ],
+       "why": "Any non-zero code means some kind of failure."
+      },
+      {
+       "q": "Who expands *.log into a list of files?",
+       "right": "The shell, before the program runs",
+       "wrong": [
+        "The program itself",
+        "The kernel",
+        "The file system"
+       ],
+       "why": "The command receives the expanded arguments."
+      }
+     ],
+     "lang": "bash"
+    },
+    {
+     "id": "lx-permissions",
+     "title": "Users, groups and permissions",
+     "simple": "A shared house where each room has a sign: the owner can enter and redecorate, housemates can look in, guests can't come in at all. Root is the landlord with keys to everything.",
+     "pro": "Every file has an owner, a group and permission bits for owner, group and others: read (r=4), write (w=2), execute (x=1). chmod changes bits, chown changes ownership, sudo runs a command as root. Directories need x to be entered and r to be listed.",
+     "inside": [
+      "chmod 640 file = owner rw (6), group r (4), others nothing (0); chmod u+x script.sh adds execute for the owner.",
+      "Processes run as a user, and the kernel checks that user's permissions on every file access; that's why services run as dedicated, unprivileged users.",
+      "Special bits: setuid runs a program as its owner (passwd uses it), sticky bit on /tmp stops users deleting each other's files.",
+      "umask sets default permissions for new files (022 means new files are 644, folders 755).",
+      "Containers should not run as root either; a container escape as root is far worse than as an unprivileged user."
+     ],
+     "code": "ls -l deploy.sh\n# -rw-r--r-- 1 asha devs 512 Dec 23 10:00 deploy.sh\n#  owner rw-  group r--  others r--\n\nchmod u+x deploy.sh           # now -rwxr--r--\nchmod 600 ~/.ssh/id_ed25519   # private keys: owner only\nsudo chown app:app /srv/shop  # the service user owns its folder\nsudo useradd --system --no-create-home app\n\nid                            # uid, gid and groups of the current user\nsudo -u app java -jar shop.jar",
+     "pitfalls": [
+      "chmod 777 to 'fix' permission errors.",
+      "Running services as root.",
+      "Private keys readable by others (ssh refuses to use them)."
+     ],
+     "quiz": [
+      {
+       "q": "What does chmod 640 give the group?",
+       "right": "Read only",
+       "wrong": [
+        "Read and write",
+        "Nothing",
+        "Execute only"
+       ],
+       "why": "6 = rw for owner, 4 = r for group, 0 for others."
+      },
+      {
+       "q": "Why run services as an unprivileged user?",
+       "right": "A compromise then can't touch the whole system",
+       "wrong": [
+        "It's faster",
+        "Root can't open ports",
+        "Java requires it"
+       ],
+       "why": "Least privilege limits the damage."
+      }
+     ],
+     "lang": "bash"
+    },
+    {
+     "id": "lx-pipes",
+     "title": "Pipes, redirection and text tools",
+     "simple": "An assembly line of small specialists: one finds lines, the next cuts out a column, the next sorts, the last counts. Each does one job and passes the result along.",
+     "pro": "Every process has stdin (0), stdout (1) and stderr (2). `|` connects one command's stdout to the next one's stdin; `>` and `>>` redirect output to files; `2>&1` merges errors into output. Small tools (grep, awk, sed, cut, sort, uniq, wc, xargs, jq) combine into powerful one-liners.",
+     "inside": [
+      "Pipes run all commands at the same time, streaming data between them through a kernel buffer, so huge files never need to fit in memory.",
+      "grep -E for regex, -i ignore case, -v invert, -c count, -r recursive; awk splits lines into fields ($1, $2) and can sum and filter.",
+      "xargs turns lines of input into arguments for another command; -P runs several in parallel.",
+      "jq is the standard tool for slicing JSON logs and API responses.",
+      "set -euo pipefail at the top of a bash script makes it stop on errors, unset variables and failures inside pipelines."
+     ],
+     "code": "# top 10 IPs hitting the server\nawk '{print $1}' access.log | sort | uniq -c | sort -rn | head\n\n# count 5xx responses per minute\ngrep '\" 5[0-9][0-9] ' access.log | cut -c14-30 | uniq -c\n\n# errors from JSON logs\njq -r 'select(.level==\"ERROR\") | \"\\(.ts) \\(.msg)\"' app.log | tail -20\n\n./build.sh > build.log 2>&1          # stdout and stderr into one file\nfind . -name '*.tmp' -print0 | xargs -0 rm -f\n\n#!/usr/bin/env bash\nset -euo pipefail                    # safe scripts",
+     "pitfalls": [
+      "Parsing JSON with grep and sed instead of jq.",
+      "Scripts without set -euo pipefail.",
+      "cat file | grep (grep can read files directly)."
+     ],
+     "quiz": [
+      {
+       "q": "What does 2>&1 do?",
+       "right": "Sends stderr to wherever stdout goes",
+       "wrong": [
+        "Sends stdout to stderr",
+        "Runs two commands",
+        "Discards errors"
+       ],
+       "why": "Often used as > file 2>&1."
+      },
+      {
+       "q": "Why can pipelines process files bigger than RAM?",
+       "right": "Data streams through between commands as it's produced",
+       "wrong": [
+        "Linux compresses them",
+        "Pipes write to disk first",
+        "They can't"
+       ],
+       "why": "Each command reads and writes incrementally."
+      }
+     ],
+     "lang": "bash"
+    }
+   ]
+  },
+  {
+   "id": "lx-system",
+   "level": "INTERMEDIATE",
+   "title": "Processes and the system",
+   "emoji": "⚙️",
+   "blurb": "Processes, signals, services, memory and disks.",
+   "topics": [
+    {
+     "id": "lx-processes",
+     "title": "Processes and signals",
+     "simple": "Every running program is a worker with an employee number (PID). You can ask a worker politely to finish up and leave (SIGTERM) or have security escort them out immediately (SIGKILL).",
+     "pro": "A process has a PID, a parent, an owner, memory and open files. ps, top/htop and pgrep inspect them. Signals control them: SIGTERM (15) asks to exit gracefully, SIGINT (2) is Ctrl+C, SIGKILL (9) kills immediately and can't be caught, SIGHUP often means 'reload config'.",
+     "inside": [
+      "Graceful shutdown: on SIGTERM the JVM runs shutdown hooks (Spring closes the context, finishes requests); SIGKILL skips all of that.",
+      "Kubernetes and Docker send SIGTERM first, wait the grace period, then SIGKILL.",
+      "PID 1 in a container must forward signals and reap zombie children; a shell script as PID 1 often swallows SIGTERM (use exec or tini).",
+      "A zombie is a finished child whose parent hasn't read its exit status; it uses no memory but holds a PID.",
+      "/proc/<pid>/ exposes everything about a process: its command line, environment, limits, open files (fd/) and memory maps."
+     ],
+     "code": "ps aux --sort=-%mem | head          # biggest memory users\npgrep -af java                      # PIDs and command lines\ntop -p $(pgrep -d, java)\n\nkill -TERM 4242                     # ask nicely\nsleep 30; kill -KILL 4242           # force, only if it ignored us\n\nls -l /proc/4242/fd | wc -l         # open file descriptors\ncat /proc/4242/limits | grep 'open files'\n\n# Dockerfile: let java be PID 1 so it receives SIGTERM\nENTRYPOINT [\"java\", \"-jar\", \"/app/shop.jar\"]",
+     "pitfalls": [
+      "kill -9 as the first resort.",
+      "Shell-form ENTRYPOINT that swallows signals.",
+      "Ignoring 'too many open files' limits."
+     ],
+     "quiz": [
+      {
+       "q": "Which signal can a process not catch or ignore?",
+       "right": "SIGKILL",
+       "wrong": [
+        "SIGTERM",
+        "SIGINT",
+        "SIGHUP"
+       ],
+       "why": "It's terminated by the kernel immediately."
+      },
+      {
+       "q": "What do Docker and Kubernetes send first when stopping a container?",
+       "right": "SIGTERM, then SIGKILL after a grace period",
+       "wrong": [
+        "SIGKILL only",
+        "SIGHUP",
+        "Nothing; they just remove it"
+       ],
+       "why": "Apps should shut down gracefully on SIGTERM."
+      }
+     ],
+     "lang": "bash"
+    },
+    {
+     "id": "lx-systemd",
+     "title": "Services with systemd and logs with journald",
+     "simple": "A building manager who starts every machine in the right order each morning, restarts any that break down, and keeps a single logbook of everything they printed.",
+     "pro": "systemd is the init system on most Linux distributions: it starts and supervises services defined in unit files, handles dependencies, restarts on failure, applies resource limits and collects logs in the journal (journalctl).",
+     "inside": [
+      "A unit file declares ExecStart, the user, environment, restart policy and ordering (After=network-online.target).",
+      "Restart=on-failure with RestartSec gives crash recovery; StartLimitBurst stops endless restart loops.",
+      "systemd uses cgroups to track every process of a service, so stopping it really stops all its children, and to enforce MemoryMax and CPUQuota.",
+      "journalctl -u shop -f follows a service's logs; logs survive reboots if persistent storage is enabled.",
+      "In containers you usually don't run systemd; the orchestrator plays this role."
+     ],
+     "code": "# /etc/systemd/system/shop.service\n[Unit]\nDescription=Shop service\nAfter=network-online.target\n\n[Service]\nUser=app\nEnvironment=JAVA_TOOL_OPTIONS=-XX:MaxRAMPercentage=75\nExecStart=/usr/bin/java -jar /srv/shop/shop.jar\nRestart=on-failure\nRestartSec=5\nMemoryMax=2G\n\n[Install]\nWantedBy=multi-user.target\n\nsudo systemctl daemon-reload && sudo systemctl enable --now shop\nsystemctl status shop\njournalctl -u shop -f --since \"10 min ago\"",
+     "pitfalls": [
+      "Starting services with nohup in a screen session.",
+      "No restart policy.",
+      "Logs written only to files nobody rotates."
+     ],
+     "quiz": [
+      {
+       "q": "Which command follows a systemd service's logs?",
+       "right": "journalctl -u shop -f",
+       "wrong": [
+        "tail /var/log/shop",
+        "systemctl logs shop",
+        "dmesg -f"
+       ],
+       "why": "The journal collects stdout and stderr."
+      },
+      {
+       "q": "How does systemd make sure stopping a service stops all its child processes?",
+       "right": "It tracks them in a cgroup",
+       "wrong": [
+        "It kills every java process",
+        "It reboots",
+        "It can't"
+       ],
+       "why": "cgroups group a service's processes."
+      }
+     ],
+     "lang": "bash"
+    },
+    {
+     "id": "lx-memory-disk",
+     "title": "Memory, CPU, disk and the page cache",
+     "simple": "A desk (RAM), a filing cabinet (disk) and the habit of leaving frequently used files on the desk (page cache). A full desk isn't a problem if those files can be put away instantly.",
+     "pro": "Linux uses free RAM as page cache for files, so 'free' memory is usually low on a healthy server; look at 'available'. Load average counts runnable and uninterruptible tasks. Disk space and inodes can both run out. When memory is truly exhausted, the OOM killer terminates a process.",
+     "inside": [
+      "free -h: 'available' estimates memory usable without swapping, including reclaimable cache.",
+      "Load average above the number of CPU cores for long periods means work is queuing (CPU or I/O wait).",
+      "iostat / vmstat show I/O wait (wa); high wa with low CPU usage means the disk is the bottleneck.",
+      "The OOM killer picks a victim by oom_score; dmesg shows 'Killed process ... (java)'. In containers the cgroup limit triggers it.",
+      "A deleted file still held open by a process keeps using disk until the process closes it (lsof +L1 finds them)."
+     ],
+     "code": "free -h                     # look at 'available', not 'free'\nuptime                      # load averages: 1, 5, 15 minutes\nnproc                       # cores, to compare with load\nvmstat 1 5                  # r (run queue), wa (I/O wait)\niostat -xz 1                # per-disk utilisation and latency\n\ndf -h                       # disk space\ndf -i                       # inodes (many tiny files)\ndu -sh /var/log/* | sort -h | tail\nsudo lsof +L1               # deleted but still open files\n\ndmesg -T | grep -i 'killed process'   # OOM killer victims",
+     "pitfalls": [
+      "Panicking because 'free' memory is low.",
+      "Deleting a huge log file that a process still holds open.",
+      "Ignoring inode exhaustion when df -h shows free space."
+     ],
+     "quiz": [
+      {
+       "q": "Low 'free' but high 'available' memory means…",
+       "right": "Healthy: RAM is used as reclaimable cache",
+       "wrong": [
+        "A memory leak",
+        "Swap is broken",
+        "The OOM killer is coming"
+       ],
+       "why": "Cache is given back on demand."
+      },
+      {
+       "q": "Disk shows 40% used but writes fail with 'No space left'. What else can run out?",
+       "right": "Inodes",
+       "wrong": [
+        "RAM",
+        "CPU",
+        "PIDs"
+       ],
+       "why": "df -i checks them."
+      }
+     ],
+     "lang": "bash"
+    }
+   ]
+  },
+  {
+   "id": "lx-network",
+   "level": "INTERMEDIATE",
+   "title": "How networks work",
+   "emoji": "🌐",
+   "blurb": "IP, ports, TCP, DNS, HTTP and TLS.",
+   "topics": [
+    {
+     "id": "lx-ip",
+     "title": "IP addresses, subnets and routing",
+     "simple": "Postal addresses for computers. A subnet is a street; the router is the post office that knows which road leads to which other town.",
+     "pro": "Every interface has an IP address (IPv4 like 10.0.1.25, IPv6 like 2001:db8::25). CIDR notation (10.0.0.0/16) describes a network and its size. Private ranges (10/8, 172.16/12, 192.168/16) aren't routed on the internet; NAT maps them to public addresses. Routing tables decide which gateway each packet goes to.",
+     "inside": [
+      "/24 means the first 24 bits are the network: 256 addresses (cloud providers reserve a few in each subnet).",
+      "A VPC in the cloud is your private network; subnets split it per availability zone, public ones routed to an internet gateway, private ones through NAT.",
+      "ARP finds the MAC address for an IP on the local network; beyond it, packets go to the default gateway.",
+      "IPv6 removes the address shortage and NAT, but dual-stack setups need firewall rules for both.",
+      "Overlapping CIDR ranges between VPCs or offices make peering and VPNs impossible later, so plan address space early."
+     ],
+     "code": "ip addr show                 # my interfaces and addresses\nip route                     # routing table, default gateway\n# default via 10.0.0.1 dev eth0\n# 10.0.0.0/16 dev eth0 proto kernel scope link src 10.0.1.25\n\n# CIDR sizes\n# /16 = 65,536 addresses   /24 = 256   /28 = 16   /32 = one host\n\nping -c 3 10.0.2.40\ntraceroute api.example.com   # each router hop on the way\ncurl -s https://ifconfig.me  # my public (NATed) IP",
+     "pitfalls": [
+      "Overlapping CIDR ranges between networks you'll later connect.",
+      "Subnets too small for growth (pods and load balancers eat addresses).",
+      "Assuming a private IP is reachable from the internet."
+     ],
+     "quiz": [
+      {
+       "q": "How many addresses does a /24 contain?",
+       "right": "256",
+       "wrong": [
+        "24",
+        "65,536",
+        "16"
+       ],
+       "why": "32 − 24 = 8 host bits, 2^8 = 256."
+      },
+      {
+       "q": "What lets many private IPs share one public IP?",
+       "right": "NAT",
+       "wrong": [
+        "DNS",
+        "ARP",
+        "TLS"
+       ],
+       "why": "Network address translation rewrites addresses at the boundary."
+      }
+     ],
+     "lang": "bash"
+    },
+    {
+     "id": "lx-tcp",
+     "title": "TCP, UDP and ports",
+     "simple": "TCP is a phone call: you dial, the other side picks up, you talk with confirmations ('got it'), and you hang up properly. UDP is shouting a message across a room: fast, but no guarantee anyone heard.",
+     "pro": "TCP provides reliable, ordered byte streams with a three-way handshake (SYN, SYN-ACK, ACK), acknowledgements, retransmission, flow control and congestion control. UDP sends independent datagrams with no guarantees (DNS, video, QUIC). Ports (0–65535) identify the application on a host; a connection is the 4-tuple of addresses and ports.",
+     "inside": [
+      "Each new TCP connection costs a round trip before data flows (plus TLS handshakes), which is why connection pooling and keep-alive matter.",
+      "Connection states: LISTEN, ESTABLISHED, TIME_WAIT (the side that closes first waits ~60 s), CLOSE_WAIT (the app hasn't closed its socket: often a bug).",
+      "Ports below 1024 need privileges; servers in containers typically listen on 8080 and are mapped.",
+      "A 'connection refused' means nothing listens on that port; a timeout usually means a firewall dropped packets.",
+      "HTTP/3 runs over QUIC on UDP to avoid TCP head-of-line blocking and to set up connections faster."
+     ],
+     "code": "ss -tlnp                         # listening TCP sockets and their processes\nss -tan state established | wc -l\nss -tan | awk '{print $1}' | sort | uniq -c    # counts per state (CLOSE_WAIT pile-up = leak)\n\nnc -vz db.internal 5432          # is the port reachable?\n# Connection refused  -> host up, nothing listening\n# timed out           -> firewall / security group / routing\n\nsudo tcpdump -i eth0 -nn port 5432 -c 20      # see the packets",
+     "pitfalls": [
+      "Opening a new connection per request.",
+      "Ignoring many CLOSE_WAIT sockets (the app isn't closing connections).",
+      "Treating 'refused' and 'timed out' as the same problem."
+     ],
+     "quiz": [
+      {
+       "q": "'Connection timed out' (not refused) most often means…",
+       "right": "A firewall or security group is dropping packets",
+       "wrong": [
+        "Nothing is listening",
+        "DNS failed",
+        "The certificate expired"
+       ],
+       "why": "Refused means the host answered with a reset."
+      },
+      {
+       "q": "Many sockets stuck in CLOSE_WAIT point to…",
+       "right": "The application not closing connections",
+       "wrong": [
+        "A slow network",
+        "DNS caching",
+        "Too few ports"
+       ],
+       "why": "The peer closed; our side never did."
+      }
+     ],
+     "lang": "bash"
+    },
+    {
+     "id": "lx-dns",
+     "title": "DNS: from names to addresses",
+     "simple": "The phone's contacts app for the internet. You ask for 'api.shop.com'; if your phone doesn't know, it asks the exchange, which asks the directory for '.com', which points to the shop's own directory, which finally gives the number.",
+     "pro": "DNS resolves names to records: A/AAAA (IPv4/IPv6 addresses), CNAME (alias), MX (mail), TXT (verification, SPF), NS (delegation). A recursive resolver walks from the root to the TLD to the authoritative servers and caches answers for their TTL. Most outages blamed on 'the network' are DNS.",
+     "inside": [
+      "TTLs control caching: a 300 s TTL means changes take up to 5 minutes to be seen; lower TTLs before planned migrations.",
+      "Inside Kubernetes, CoreDNS resolves service names; ndots:5 in resolv.conf makes short names try several search domains first, adding lookups.",
+      "Java caches DNS lookups (networkaddress.cache.ttl); with a security manager or old JDKs it could cache forever.",
+      "CNAMEs can't sit at a zone apex (shop.com); providers offer ALIAS/ANAME records instead.",
+      "dig shows exactly which server answered, the TTL and the full chain (+trace)."
+     ],
+     "code": "dig api.shop.com +short\ndig api.shop.com A +noall +answer        # record with its TTL\ndig +trace api.shop.com                  # root -> com -> shop.com\ndig @8.8.8.8 api.shop.com                # ask a specific resolver\ndig shop.com TXT\n\ncat /etc/resolv.conf\n# nameserver 10.96.0.10           (CoreDNS in Kubernetes)\n# search shop.svc.cluster.local svc.cluster.local cluster.local\n# options ndots:5\n\ngetent hosts orders.shop.svc.cluster.local",
+     "pitfalls": [
+      "Changing DNS with a 24-hour TTL right before a migration.",
+      "Not accounting for DNS caching in clients.",
+      "Blaming the app before checking DNS."
+     ],
+     "quiz": [
+      {
+       "q": "You changed an A record with a 3600 s TTL. How long might clients keep the old address?",
+       "right": "Up to an hour",
+       "wrong": [
+        "Up to 3 seconds",
+        "Forever",
+        "Not at all"
+       ],
+       "why": "Resolvers cache until the TTL expires."
+      },
+      {
+       "q": "Which record type makes one name an alias for another?",
+       "right": "CNAME",
+       "wrong": [
+        "A",
+        "MX",
+        "TXT"
+       ],
+       "why": "It points to a canonical name."
+      }
+     ],
+     "lang": "bash"
+    },
+    {
+     "id": "lx-tls",
+     "title": "TLS and certificates",
+     "simple": "A sealed envelope plus an ID card checked by a trusted notary. The browser checks the card (certificate) was issued by a notary it trusts and matches the address, then you agree on a secret code only the two of you know.",
+     "pro": "TLS encrypts and authenticates connections. The server presents a certificate chain signed by a certificate authority the client trusts; the client checks the chain, the hostname (SAN) and expiry, then both sides agree on session keys (TLS 1.3: one round trip). Certificates expire and must be renewed, ideally automatically (ACME / Let's Encrypt, cert-manager).",
+     "inside": [
+      "The chain: leaf certificate → intermediate CA → root CA in the client's trust store; servers must send the intermediates.",
+      "TLS 1.3 removed old ciphers and cut the handshake to one round trip (zero with resumption).",
+      "Expired certificates cause sudden, total outages; monitor expiry and automate renewal.",
+      "mTLS adds a client certificate so the server also authenticates the client (common between services).",
+      "Java uses its own trust store (cacerts); internal CAs must be added there or connections fail with PKIX path errors."
+     ],
+     "code": "# inspect a server's certificate\nopenssl s_client -connect api.shop.com:443 -servername api.shop.com </dev/null 2>/dev/null \\\n  | openssl x509 -noout -subject -issuer -dates -ext subjectAltName\n# notAfter=Mar 22 23:59:59 2027 GMT\n\ncurl -vI https://api.shop.com 2>&1 | grep -E 'SSL connection|expire|subject'\n\n# trust an internal CA in Java\nkeytool -importcert -alias corp-ca -file corp-ca.pem -cacerts -storepass changeit -noprompt",
+     "pitfalls": [
+      "Manual certificate renewals tracked in a calendar.",
+      "Disabling certificate verification to 'make it work'.",
+      "Not sending the intermediate certificate."
+     ],
+     "quiz": [
+      {
+       "q": "What does a client check in a server certificate?",
+       "right": "Trusted chain, matching hostname and validity dates",
+       "wrong": [
+        "Only that it exists",
+        "The server's IP owner",
+        "Its file size"
+       ],
+       "why": "All three must pass."
+      },
+      {
+       "q": "'PKIX path building failed' in Java usually means…",
+       "right": "The certificate's CA isn't in Java's trust store",
+       "wrong": [
+        "The server is down",
+        "DNS failed",
+        "The port is closed"
+       ],
+       "why": "Add the CA to the trust store."
+      }
+     ],
+     "lang": "bash"
+    }
+   ]
+  },
+  {
+   "id": "lx-debug",
+   "level": "ADVANCED",
+   "title": "Debugging servers",
+   "emoji": "🔦",
+   "blurb": "Following a request, finding bottlenecks and reading the kernel's clues.",
+   "topics": [
+    {
+     "id": "lx-request-path",
+     "title": "What happens when you open a URL",
+     "simple": "Ordering food delivery: look up the restaurant's address, call to confirm, agree on a secret code, place the order, and the food comes back through the same roads.",
+     "pro": "Typing https://shop.com triggers: DNS resolution, a TCP handshake (or QUIC), a TLS handshake, the HTTP request through CDNs, load balancers and proxies to an app server, which may call caches, databases and other services, then the response travels back and the browser renders it. Each hop is a place for latency and failure.",
+     "inside": [
+      "Rough costs: DNS 0–50 ms (often cached), TCP 1 RTT, TLS 1.3 1 RTT, then request/response 1 RTT plus server time.",
+      "CDNs terminate TLS near the user and serve cached content, cutting round trips across continents.",
+      "Load balancers health-check backends and spread requests; L7 ones route by path and header.",
+      "curl -w timing variables split total time into DNS, connect, TLS, first byte and total.",
+      "Knowing this chain turns 'the site is slow' into a question about which hop is slow."
+     ],
+     "code": "curl -s -o /dev/null -w '\\\n dns:     %{time_namelookup}s\\n\\\n connect: %{time_connect}s\\n\\\n tls:     %{time_appconnect}s\\n\\\n ttfb:    %{time_starttransfer}s\\n\\\n total:   %{time_total}s\\n' https://shop.com/\n\n#  dns:     0.012s\n#  connect: 0.045s\n#  tls:     0.090s\n#  ttfb:    0.410s   <- server time is most of it\n#  total:   0.432s",
+     "pitfalls": [
+      "Guessing where latency comes from instead of measuring each hop.",
+      "Forgetting DNS and TLS in latency budgets.",
+      "Testing only from inside the data centre."
+     ],
+     "quiz": [
+      {
+       "q": "In curl's timings, a large gap between TLS done and first byte points to…",
+       "right": "Slow server-side processing",
+       "wrong": [
+        "Slow DNS",
+        "A slow TCP handshake",
+        "Certificate expiry"
+       ],
+       "why": "TTFB minus connection setup is mostly server time."
+      },
+      {
+       "q": "How many round trips does a TLS 1.3 handshake add on a new connection?",
+       "right": "One",
+       "wrong": [
+        "Three",
+        "Zero always",
+        "Five"
+       ],
+       "why": "TLS 1.2 needed two."
+      }
+     ],
+     "lang": "bash"
+    },
+    {
+     "id": "lx-troubleshoot",
+     "title": "A 3 AM troubleshooting checklist",
+     "simple": "A doctor's quick checks before any deep tests: temperature, pulse, blood pressure. A few fast commands tell you which organ to examine.",
+     "pro": "When a server misbehaves, check in order: is it up and reachable, what changed recently, resources (CPU, memory, disk, file descriptors), the application's own health and logs, dependencies (DB, DNS, downstream services), then the network. Brendan Gregg's 'Linux performance analysis in 60 seconds' is a classic sequence.",
+     "inside": [
+      "Most incidents follow a change (deploy, config, certificate, traffic pattern); check deploy history first.",
+      "uptime, dmesg, vmstat, mpstat, pidstat, iostat, free, sar -n DEV, sar -n TCP,ETCP, top: ten commands that reveal most resource problems.",
+      "Saturation (queues, waiting) matters more than utilisation: 70% CPU with a long run queue is worse than 95% with none.",
+      "For Java, add jcmd Thread.print and GC logs; for networks, ss and tcpdump.",
+      "Write down what you see and do during the incident; it becomes the postmortem timeline."
+     ],
+     "code": "uptime                   # load trend\ndmesg -T | tail           # OOM kills, disk or network errors\nvmstat 1 5                # run queue, swapping, I/O wait\nmpstat -P ALL 1 3         # one hot core?\npidstat 1 5               # which process\niostat -xz 1 3            # disk latency and utilisation\nfree -h\nsar -n DEV 1 3            # network throughput\nsar -n TCP,ETCP 1 3       # connections, retransmits\ntop\n\njournalctl -u shop --since '30 min ago' | tail -50\njcmd $(pgrep -f shop.jar) Thread.print | head -60",
+     "pitfalls": [
+      "Restarting first and losing all evidence.",
+      "Ignoring what changed recently.",
+      "Looking only at averages and missing one saturated core or disk."
+     ],
+     "quiz": [
+      {
+       "q": "What's the most common trigger of incidents?",
+       "right": "A recent change such as a deploy or config update",
+       "wrong": [
+        "Cosmic rays",
+        "Hardware failure every time",
+        "Leap seconds"
+       ],
+       "why": "Check deploy history early."
+      },
+      {
+       "q": "Why look at saturation, not just utilisation?",
+       "right": "Queuing (waiting work) is what users feel as slowness",
+       "wrong": [
+        "Utilisation is always 100%",
+        "Saturation is easier to measure",
+        "They're the same"
+       ],
+       "why": "A long run queue means requests wait."
+      }
+     ],
+     "lang": "bash"
+    },
+    {
+     "id": "lx-firewalls",
+     "title": "Firewalls, security groups and SSH",
+     "simple": "A gated community with a guard who only lets in visitors on the list, at the right gate, and residents who use a personal key (SSH key) instead of a shared front-door code.",
+     "pro": "Host firewalls (nftables/iptables, ufw) and cloud security groups / network ACLs control which traffic reaches a machine. Default-deny inbound, open only needed ports from needed sources. SSH uses key pairs; disable password login and root login, or avoid SSH entirely with session managers (AWS SSM) and immutable servers.",
+     "inside": [
+      "Security groups are stateful (return traffic is allowed automatically); network ACLs are stateless (both directions need rules).",
+      "Allow database ports only from the application's security group, never 0.0.0.0/0.",
+      "ssh-keygen -t ed25519 creates a modern key; the public key goes in ~/.ssh/authorized_keys on the server.",
+      "Bastion hosts or zero-trust access (SSM Session Manager, Teleport) give audited access without exposing SSH to the internet.",
+      "fail2ban and rate limits reduce brute-force noise, but keys-only authentication removes the risk."
+     ],
+     "code": "ssh-keygen -t ed25519 -C \"asha@laptop\"\nssh-copy-id app@10.0.1.25\n\n# /etc/ssh/sshd_config\nPasswordAuthentication no\nPermitRootLogin no\n\nsudo ufw default deny incoming\nsudo ufw allow from 10.0.0.0/16 to any port 8080 proto tcp\nsudo ufw allow 22/tcp\nsudo ufw enable\n\n# AWS: no SSH at all\naws ssm start-session --target i-0abc123def456",
+     "pitfalls": [
+      "Port 22 or 5432 open to 0.0.0.0/0.",
+      "Password SSH logins.",
+      "Shared private keys between people."
+     ],
+     "quiz": [
+      {
+       "q": "Security groups vs network ACLs: which is stateful?",
+       "right": "Security groups",
+       "wrong": [
+        "Network ACLs",
+        "Both",
+        "Neither"
+       ],
+       "why": "Return traffic is allowed automatically."
+      },
+      {
+       "q": "Best practice for database ports in the cloud?",
+       "right": "Allow them only from the app's security group",
+       "wrong": [
+        "Open to the internet with a password",
+        "Open to 0.0.0.0/0 temporarily",
+        "Use port 80 instead"
+       ],
+       "why": "Least network exposure."
+      }
+     ],
+     "lang": "bash"
+    }
+   ]
+  },
+  {
+   "id": "lx-expert",
+   "level": "EXPERT",
+   "title": "Under the hood",
+   "emoji": "🧬",
+   "blurb": "Namespaces and cgroups, kernel tuning and eBPF.",
+   "topics": [
+    {
+     "id": "lx-containers-kernel",
+     "title": "Namespaces and cgroups: what containers really are",
+     "simple": "A container isn't a little virtual computer; it's an ordinary process wearing blinkers (namespaces, so it sees only its own world) and on a diet plan (cgroups, so it can only use its share).",
+     "pro": "Linux containers are processes isolated with namespaces (PID, mount, network, UTS, IPC, user, cgroup) and limited with cgroups (CPU, memory, I/O, PIDs), plus a layered filesystem (overlayfs) and security filters (capabilities, seccomp, AppArmor/SELinux). They share the host kernel, unlike VMs.",
+     "inside": [
+      "The PID namespace makes the app see itself as PID 1; the network namespace gives it its own interfaces, routes and ports.",
+      "cgroup v2 memory.max is the container memory limit; exceeding it triggers the OOM killer inside that cgroup.",
+      "CPU limits use CFS quotas: a 500m limit means 50 ms of CPU per 100 ms period, and bursty multi-threaded apps get throttled (watch nr_throttled).",
+      "Because the kernel is shared, kernel vulnerabilities can allow escapes; gVisor, Kata Containers or microVMs (Firecracker) add isolation.",
+      "The JVM is container-aware (since JDK 10 / 8u191): it reads cgroup limits to size heap and thread pools."
+     ],
+     "code": "# run a shell in new namespaces (no Docker needed)\nsudo unshare --pid --fork --mount-proc --net bash\nps aux          # only this shell and ps: PID namespace\nip addr         # only lo: network namespace\n\n# a container's limits from the inside (cgroup v2)\ncat /sys/fs/cgroup/memory.max          # 1073741824\ncat /sys/fs/cgroup/cpu.max             # 50000 100000  = half a CPU\ncat /sys/fs/cgroup/cpu.stat | grep throttled\n\nlsns                                   # namespaces on the host",
+     "pitfalls": [
+      "Thinking containers are VMs.",
+      "Tight CPU limits on bursty Java apps (heavy throttling).",
+      "Running untrusted code in plain containers."
+     ],
+     "quiz": [
+      {
+       "q": "What do containers share with the host?",
+       "right": "The kernel",
+       "wrong": [
+        "Nothing",
+        "The user space files",
+        "The BIOS"
+       ],
+       "why": "That's the key difference from VMs."
+      },
+      {
+       "q": "What does a CPU limit of 500m mean in CFS terms?",
+       "right": "50 ms of CPU time per 100 ms period",
+       "wrong": [
+        "Half a core reserved forever",
+        "500 MHz",
+        "500 threads"
+       ],
+       "why": "Exceeding the quota means throttling."
+      }
+     ],
+     "lang": "bash"
+    },
+    {
+     "id": "lx-tuning",
+     "title": "Kernel and network tuning for servers",
+     "simple": "Adjusting a shop for a festival rush: more checkout lanes, a longer queue area at the door, and more trolleys, so the crowd doesn't get turned away at the entrance.",
+     "pro": "High-traffic servers sometimes need limits raised: file descriptors (ulimit -n), the listen backlog (net.core.somaxconn, tcp_max_syn_backlog), ephemeral port range and TIME_WAIT reuse for many outbound connections, and buffer sizes for high-bandwidth links. Change one thing at a time and measure.",
+     "inside": [
+      "Every socket is a file descriptor; the default soft limit of 1024 is far too low for busy services.",
+      "When the accept backlog overflows, the kernel drops connections (netstat -s shows 'listen queue overflowed').",
+      "Many short outbound connections exhaust ephemeral ports; connection pooling fixes it better than sysctls.",
+      "vm.swappiness and transparent huge pages affect databases and JVMs; follow each product's tuning guide.",
+      "In Kubernetes, some sysctls are namespaced and settable per pod; others need node-level configuration."
+     ],
+     "code": "ulimit -n                                  # soft limit on open files\n# systemd unit: LimitNOFILE=65536\n\nsysctl net.core.somaxconn                  # listen backlog cap\nsudo sysctl -w net.core.somaxconn=4096\nsudo sysctl -w net.ipv4.ip_local_port_range=\"10240 65535\"\nsudo sysctl -w net.ipv4.tcp_tw_reuse=1\n\nnetstat -s | grep -i -E 'overflow|dropped'\n\n# persist in /etc/sysctl.d/99-shop.conf",
+     "pitfalls": [
+      "Copying sysctl lists from blogs without measuring.",
+      "Fixing port exhaustion with sysctls instead of connection pooling.",
+      "Forgetting LimitNOFILE in systemd units."
+     ],
+     "quiz": [
+      {
+       "q": "A busy service logs 'Too many open files'. First thing to check?",
+       "right": "The open-file limit (ulimit -n / LimitNOFILE)",
+       "wrong": [
+        "Disk space",
+        "DNS",
+        "CPU"
+       ],
+       "why": "Sockets count as open files."
+      },
+      {
+       "q": "Best fix for ephemeral port exhaustion from many outbound calls?",
+       "right": "Reuse connections with pooling and keep-alive",
+       "wrong": [
+        "Disable TCP",
+        "Raise the CPU limit",
+        "Use UDP"
+       ],
+       "why": "Fewer new connections, fewer ports."
+      }
+     ],
+     "lang": "bash"
+    },
+    {
+     "id": "lx-ebpf",
+     "title": "eBPF and modern observability",
+     "simple": "Tiny, safe probes you can clip onto any wire inside a running engine to count and time what flows through it, without stopping the engine or rebuilding it.",
+     "pro": "eBPF lets verified programs run inside the Linux kernel, attached to events (system calls, network packets, function entries). Tools like bpftrace, BCC and products like Cilium, Pixie, Parca and Falco use it for networking, security and observability with very low overhead and no application changes.",
+     "inside": [
+      "The kernel verifier proves an eBPF program terminates and only accesses allowed memory before it runs, which makes it safe in production.",
+      "Maps share data between kernel programs and user space (counters, histograms).",
+      "Cilium uses eBPF to implement Kubernetes networking and network policies without iptables chains, and can see HTTP/gRPC calls between pods.",
+      "Continuous profilers (Parca, Pyroscope) use eBPF to sample stacks across every process with ~1% overhead.",
+      "eBPF observes the kernel's view: great for latency of disk and network calls, but JVM internals still need JFR or async-profiler."
+     ],
+     "code": "# which processes open which files, live\nsudo bpftrace -e 'tracepoint:syscalls:sys_enter_openat { printf(\"%s %s\\n\", comm, str(args->filename)); }'\n\n# histogram of disk I/O latency\nsudo bpftrace -e 'kprobe:blk_account_io_start { @s[arg0] = nsecs; }\n  kprobe:blk_account_io_done /@s[arg0]/ { @us = hist((nsecs - @s[arg0]) / 1000); delete(@s[arg0]); }'\n\n# BCC tools\nsudo tcpconnect            # every outbound TCP connection with PID\nsudo biolatency 1 5\nsudo execsnoop             # every new process",
+     "pitfalls": [
+      "Assuming eBPF replaces application-level tracing.",
+      "Running untrusted eBPF tools without review (they need root).",
+      "Ignoring kernel version requirements."
+     ],
+     "quiz": [
+      {
+       "q": "What makes eBPF safe to run in a production kernel?",
+       "right": "A verifier checks programs before loading them",
+       "wrong": [
+        "It runs in user space",
+        "It only reads logs",
+        "It requires a reboot"
+       ],
+       "why": "Programs must terminate and access memory safely."
+      },
+      {
+       "q": "Which Kubernetes networking project is built on eBPF?",
+       "right": "Cilium",
+       "wrong": [
+        "Flannel's VXLAN only",
+        "kube-dns",
+        "Helm"
+       ],
+       "why": "It replaces iptables-based service routing."
+      }
+     ],
+     "lang": "bash"
+    }
+   ]
+  }
+ ]
+}

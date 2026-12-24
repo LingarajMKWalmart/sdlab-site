@@ -1,0 +1,765 @@
+{
+ "format": 1,
+ "version": 1,
+ "chapters": [
+  {
+   "id": "k8s-basics",
+   "level": "BEGINNER",
+   "title": "Core objects",
+   "emoji": "☸️",
+   "blurb": "Clusters, pods, deployments and services.",
+   "topics": [
+    {
+     "id": "k8s-what",
+     "title": "What Kubernetes does",
+     "simple": "A harbour master for containers: you say 'I want three cranes of this type always working', and the harbour master finds space, replaces broken cranes, and keeps the number right without you asking.",
+     "pro": "Kubernetes is a container orchestrator. You declare desired state in YAML (objects stored in the API server); controllers continuously compare it with actual state and act to close the gap: scheduling pods onto nodes, restarting failed containers, replacing lost pods, rolling out new versions and routing traffic.",
+     "inside": [
+      "The control plane: kube-apiserver (the only component talking to etcd), etcd (the state store), kube-scheduler (picks nodes), kube-controller-manager (built-in controllers). Each node runs the kubelet, a container runtime and a network proxy.",
+      "Everything is reconciliation: you never 'start a container'; you change desired state and controllers make it true.",
+      "kubectl apply sends declarative manifests; the same files live in git (GitOps) so the cluster can be rebuilt.",
+      "Namespaces divide a cluster for teams and environments; RBAC controls who can do what in each.",
+      "Managed services (EKS, GKE, AKS) run the control plane for you; you still own workloads, upgrades and configuration."
+     ],
+     "code": "kubectl get nodes\nkubectl get pods -A                     # everything in every namespace\nkubectl apply -f deployment.yaml        # declare desired state\nkubectl get deploy,rs,pods -n shop\nkubectl describe pod shop-7d9f8-abcde -n shop   # events explain what happened\nkubectl logs -f deploy/shop -n shop\nkubectl explain deployment.spec.strategy        # built-in field docs",
+     "pitfalls": [
+      "Making manual changes with kubectl edit that aren't in git.",
+      "Using the default namespace for everything.",
+      "Treating Kubernetes as a VM manager."
+     ],
+     "quiz": [
+      {
+       "q": "Which component stores the cluster's state?",
+       "right": "etcd",
+       "wrong": [
+        "The kubelet",
+        "The scheduler",
+        "kube-proxy"
+       ],
+       "why": "Only the API server talks to it."
+      },
+      {
+       "q": "What does a Kubernetes controller do?",
+       "right": "Continuously moves actual state toward desired state",
+       "wrong": [
+        "Builds images",
+        "Writes YAML",
+        "Runs databases only"
+       ],
+       "why": "Reconciliation loops are the core idea."
+      }
+     ],
+     "lang": "bash"
+    },
+    {
+     "id": "k8s-pods",
+     "title": "Pods",
+     "simple": "A pod is a small shared apartment for one or a few tightly linked containers: they share the address (IP), the mailbox (ports) and a storage cupboard (volumes), and move in and out together.",
+     "pro": "A pod is the smallest deployable unit: one or more containers scheduled together on a node, sharing a network namespace (one IP, localhost between them) and volumes. Pods are ephemeral and replaceable; you rarely create them directly but through Deployments, StatefulSets, Jobs or DaemonSets.",
+     "inside": [
+      "Each pod gets its own cluster-routable IP; containers in a pod reach each other on localhost.",
+      "Init containers run to completion before app containers start (migrations, waiting for dependencies); native sidecar containers (restartPolicy: Always on an init container, stable since 1.33) run alongside for the pod's lifetime.",
+      "Pod phase (Pending, Running, Succeeded, Failed) and container states (Waiting: CrashLoopBackOff, ImagePullBackOff) explain most problems.",
+      "When a pod dies, its replacement gets a new name and IP; never depend on pod identity for stateless apps.",
+      "Requests and limits are set per container and decide scheduling and QoS class."
+     ],
+     "code": "apiVersion: v1\nkind: Pod\nmetadata:\n  name: shop-debug\n  labels: { app: shop }\nspec:\n  initContainers:\n    - name: wait-for-db\n      image: busybox:1.37\n      command: [\"sh\", \"-c\", \"until nc -z db 5432; do sleep 2; done\"]\n  containers:\n    - name: app\n      image: ghcr.io/acme/shop:1.4.0\n      ports: [ { containerPort: 8080 } ]\n      resources:\n        requests: { cpu: 250m, memory: 512Mi }\n        limits:   { memory: 768Mi }",
+     "pitfalls": [
+      "Creating bare pods for production apps (nothing recreates them).",
+      "Several unrelated apps in one pod.",
+      "Relying on a pod's IP staying the same."
+     ],
+     "quiz": [
+      {
+       "q": "What do containers in the same pod share?",
+       "right": "The network namespace (IP, localhost) and volumes",
+       "wrong": [
+        "Nothing",
+        "Their images",
+        "Their process IDs always"
+       ],
+       "why": "They're co-located and co-scheduled."
+      },
+      {
+       "q": "Why shouldn't you create bare pods for production apps?",
+       "right": "Nothing recreates them if they die or the node fails",
+       "wrong": [
+        "Pods can't run Java",
+        "They're too slow",
+        "They can't have labels"
+       ],
+       "why": "Use a Deployment or another controller."
+      }
+     ],
+     "lang": "yaml"
+    },
+    {
+     "id": "k8s-deployments",
+     "title": "Deployments and ReplicaSets",
+     "simple": "Telling a staffing agency 'always keep three cashiers on the floor, and when I hand you new uniforms, swap people one at a time so the tills never close'.",
+     "pro": "A Deployment manages ReplicaSets, which keep N identical pods running. Changing the pod template (image, env) creates a new ReplicaSet and performs a rolling update controlled by maxSurge and maxUnavailable. Rollout history allows rollback.",
+     "inside": [
+      "The pod-template-hash label links pods to their ReplicaSet; old ReplicaSets are kept (scaled to 0) for rollbacks.",
+      "maxUnavailable: 0, maxSurge: 1 means new pods must become ready before old ones are removed: zero-downtime if readiness probes are honest.",
+      "A rollout stalls if new pods never become ready; progressDeadlineSeconds marks it failed.",
+      "kubectl rollout undo returns to the previous ReplicaSet in seconds.",
+      "Deployments suit stateless apps; StatefulSets give stable names and storage per replica; DaemonSets run one pod per node; Jobs and CronJobs run to completion."
+     ],
+     "code": "apiVersion: apps/v1\nkind: Deployment\nmetadata: { name: shop, namespace: shop }\nspec:\n  replicas: 3\n  selector: { matchLabels: { app: shop } }\n  strategy:\n    type: RollingUpdate\n    rollingUpdate: { maxSurge: 1, maxUnavailable: 0 }\n  template:\n    metadata: { labels: { app: shop } }\n    spec:\n      containers:\n        - name: app\n          image: ghcr.io/acme/shop:1.4.1\n          ports: [ { containerPort: 8080 } ]\n\n# kubectl rollout status deploy/shop -n shop\n# kubectl rollout undo deploy/shop -n shop",
+     "pitfalls": [
+      "Using the :latest tag (rollouts can't tell anything changed).",
+      "No readiness probe, so traffic hits pods that aren't ready.",
+      "Editing pods directly instead of the Deployment."
+     ],
+     "quiz": [
+      {
+       "q": "What happens when you change a Deployment's image?",
+       "right": "A new ReplicaSet is created and pods roll over gradually",
+       "wrong": [
+        "All pods restart at once",
+        "Nothing until you delete pods",
+        "The Deployment is recreated"
+       ],
+       "why": "maxSurge and maxUnavailable control the pace."
+      },
+      {
+       "q": "Which controller gives each replica a stable name and its own storage?",
+       "right": "StatefulSet",
+       "wrong": [
+        "Deployment",
+        "DaemonSet",
+        "ReplicaSet"
+       ],
+       "why": "Used for databases and brokers."
+      }
+     ],
+     "lang": "yaml"
+    },
+    {
+     "id": "k8s-services",
+     "title": "Services and Ingress",
+     "simple": "Pods come and go like staff on shifts, so customers call the shop's main number (a Service) which always rings whoever is on duty. The building's front desk (Ingress) directs visitors from the street to the right shop.",
+     "pro": "A Service gives a stable virtual IP and DNS name to a set of pods selected by labels, and load-balances across ready ones. Types: ClusterIP (internal), NodePort, LoadBalancer (cloud load balancer). Ingress (or the newer Gateway API) routes external HTTP(S) traffic by host and path to Services, with TLS.",
+     "inside": [
+      "Endpoints/EndpointSlices list the ready pod IPs behind a Service; kube-proxy (iptables/IPVS) or eBPF (Cilium) programs the routing.",
+      "Labels and selectors are the glue: a typo in a label means a Service with no endpoints.",
+      "Ingress needs an ingress controller (NGINX, Traefik, cloud controllers); the Gateway API is its more expressive, role-oriented successor.",
+      "Headless Services (clusterIP: None) return pod IPs directly via DNS, used by StatefulSets and client-side load balancing.",
+      "Ingress-NGINX is being retired by the Kubernetes project (best-effort maintenance until March 2026), another reason new setups favour Gateway API implementations."
+     ],
+     "code": "apiVersion: v1\nkind: Service\nmetadata: { name: shop, namespace: shop }\nspec:\n  selector: { app: shop }\n  ports: [ { port: 80, targetPort: 8080 } ]\n---\napiVersion: gateway.networking.k8s.io/v1\nkind: HTTPRoute\nmetadata: { name: shop, namespace: shop }\nspec:\n  parentRefs: [ { name: public-gateway, namespace: infra } ]\n  hostnames: [ \"shop.example.com\" ]\n  rules:\n    - matches: [ { path: { type: PathPrefix, value: /api } } ]\n      backendRefs: [ { name: shop, port: 80 } ]\n\n# kubectl get endpointslices -n shop -l kubernetes.io/service-name=shop",
+     "pitfalls": [
+      "Selector labels that don't match pod labels (no endpoints).",
+      "One LoadBalancer Service per app (expensive) instead of a shared gateway.",
+      "Exposing internal services publicly."
+     ],
+     "quiz": [
+      {
+       "q": "A Service has no endpoints. Most likely cause?",
+       "right": "Its selector doesn't match any ready pod's labels",
+       "wrong": [
+        "The cluster is down",
+        "DNS is broken",
+        "The port is too high"
+       ],
+       "why": "Check labels and readiness."
+      },
+      {
+       "q": "What does Ingress or the Gateway API add on top of Services?",
+       "right": "HTTP routing by host and path, with TLS, from outside the cluster",
+       "wrong": [
+        "Pod scheduling",
+        "Persistent storage",
+        "Image builds"
+       ],
+       "why": "A front door for many services."
+      }
+     ],
+     "lang": "yaml"
+    }
+   ]
+  },
+  {
+   "id": "k8s-config",
+   "level": "INTERMEDIATE",
+   "title": "Configuration and health",
+   "emoji": "🩺",
+   "blurb": "ConfigMaps, Secrets, probes and resources.",
+   "topics": [
+    {
+     "id": "k8s-configmaps",
+     "title": "ConfigMaps and Secrets",
+     "simple": "A noticeboard of settings (ConfigMap) and a locked drawer for keys and passwords (Secret). Every worker reads the board and gets what they're allowed from the drawer, and the same uniform works in every branch.",
+     "pro": "ConfigMaps hold non-sensitive configuration; Secrets hold credentials (base64-encoded, optionally encrypted at rest). Both can be injected as environment variables or mounted as files. Keep images environment-agnostic and vary only configuration per environment.",
+     "inside": [
+      "Mounted ConfigMaps/Secrets update in the pod (eventually) when changed; environment variables don't until the pod restarts.",
+      "A checksum annotation on the pod template (or Reloader) triggers a rollout when config changes.",
+      "Secrets are base64, not encrypted; enable etcd encryption at rest, restrict RBAC (get/list secrets is powerful) and prefer external managers (External Secrets Operator, Secrets Store CSI driver).",
+      "Spring Boot reads mounted files via spring.config.import=configtree:/etc/config/.",
+      "Immutable ConfigMaps (immutable: true) reduce API server load and prevent accidental edits."
+     ],
+     "code": "apiVersion: v1\nkind: ConfigMap\nmetadata: { name: shop-config }\ndata:\n  SPRING_PROFILES_ACTIVE: prod\n  application.yml: |\n    shop.checkout.max-items: 50\n---\napiVersion: v1\nkind: Secret\nmetadata: { name: shop-db }\ntype: Opaque\nstringData:\n  password: change-me          # stored base64-encoded\n---\n# in the Deployment's container\nenvFrom: [ { configMapRef: { name: shop-config } } ]\nenv:\n  - name: SPRING_DATASOURCE_PASSWORD\n    valueFrom: { secretKeyRef: { name: shop-db, key: password } }\nvolumeMounts: [ { name: cfg, mountPath: /etc/config } ]",
+     "pitfalls": [
+      "Committing Secret YAML with real values to git.",
+      "Expecting env vars to change without a restart.",
+      "Broad RBAC that lets everyone read Secrets."
+     ],
+     "quiz": [
+      {
+       "q": "Are Kubernetes Secrets encrypted by default?",
+       "right": "No, they're base64-encoded unless encryption at rest is configured",
+       "wrong": [
+        "Yes, always",
+        "Only in production namespaces",
+        "Only when mounted"
+       ],
+       "why": "Base64 is encoding, not encryption."
+      },
+      {
+       "q": "You change a ConfigMap used as environment variables. When do pods see it?",
+       "right": "After they restart",
+       "wrong": [
+        "Immediately",
+        "Within a minute automatically",
+        "Never"
+       ],
+       "why": "Mounted files update; env vars don't."
+      }
+     ],
+     "lang": "yaml"
+    },
+    {
+     "id": "k8s-probes",
+     "title": "Liveness, readiness and startup probes",
+     "simple": "Three questions a supervisor asks: 'Have you finished setting up?' (startup), 'Are you ready for customers?' (readiness), and 'Are you still alive or frozen?' (liveness). Getting them wrong sends customers to closed tills or fires healthy staff.",
+     "pro": "The kubelet runs probes per container. Readiness controls whether the pod receives Service traffic. Liveness restarts the container when it fails repeatedly. Startup probes hold off liveness checks until a slow-starting app is up. Probes can be HTTP, TCP, gRPC or exec.",
+     "inside": [
+      "Liveness should detect only unrecoverable states (deadlock); checking the database in liveness restarts every pod during a DB blip.",
+      "Readiness can include dependencies the pod truly needs; failing it removes the pod from endpoints without restarting it.",
+      "Startup probes replace huge initialDelaySeconds for slow JVM starts: failureThreshold × periodSeconds is the startup budget.",
+      "Spring Boot exposes /actuator/health/liveness and /readiness designed for exactly this.",
+      "During shutdown, readiness goes down and a preStop sleep lets load balancers stop sending traffic before the app stops."
+     ],
+     "code": "containers:\n  - name: app\n    image: ghcr.io/acme/shop:1.4.1\n    startupProbe:\n      httpGet: { path: /actuator/health/liveness, port: 8080 }\n      periodSeconds: 5\n      failureThreshold: 30          # up to 150 s to start\n    livenessProbe:\n      httpGet: { path: /actuator/health/liveness, port: 8080 }\n      periodSeconds: 10\n      failureThreshold: 3\n    readinessProbe:\n      httpGet: { path: /actuator/health/readiness, port: 8080 }\n      periodSeconds: 5\n    lifecycle:\n      preStop: { sleep: { seconds: 10 } }   # let endpoints update before shutdown\nterminationGracePeriodSeconds: 45",
+     "pitfalls": [
+      "Liveness probes that check external dependencies.",
+      "No startup probe for slow JVMs (killed while starting).",
+      "Identical liveness and readiness endpoints with heavy checks."
+     ],
+     "quiz": [
+      {
+       "q": "What happens when a readiness probe fails?",
+       "right": "The pod stops receiving Service traffic but isn't restarted",
+       "wrong": [
+        "The container restarts",
+        "The node is drained",
+        "The Deployment rolls back"
+       ],
+       "why": "Liveness failures cause restarts."
+      },
+      {
+       "q": "Why add a startup probe for a slow-starting JVM?",
+       "right": "To stop liveness checks killing it before it's up",
+       "wrong": [
+        "To make it start faster",
+        "To skip readiness",
+        "It's required for all pods"
+       ],
+       "why": "It defines a separate startup budget."
+      }
+     ],
+     "lang": "yaml"
+    },
+    {
+     "id": "k8s-resources",
+     "title": "Requests, limits and QoS",
+     "simple": "Booking a table at a restaurant (request: a guaranteed seat) versus the most you're allowed to eat (limit). The host seats people by bookings; eating beyond your limit gets you shown the door.",
+     "pro": "Requests are what the scheduler reserves on a node; limits cap usage. CPU over the limit is throttled; memory over the limit gets the container OOM-killed. QoS classes (Guaranteed, Burstable, BestEffort) decide eviction order under node pressure.",
+     "inside": [
+      "Scheduling uses requests only: a node is 'full' when requests add up to its allocatable capacity, regardless of actual usage.",
+      "CPU limits often cause throttling for multi-threaded Java (GC threads, JIT); many teams set CPU requests but no CPU limits, while always setting memory limits.",
+      "Guaranteed QoS (requests = limits for all resources) is evicted last; BestEffort (none set) first.",
+      "Set the JVM heap as a percentage of the memory limit (MaxRAMPercentage ~75) to leave room for non-heap memory.",
+      "LimitRanges and ResourceQuotas set defaults and caps per namespace; Vertical Pod Autoscaler can recommend values from real usage."
+     ],
+     "code": "resources:\n  requests:\n    cpu: 500m          # half a core reserved for scheduling\n    memory: 1Gi\n  limits:\n    memory: 1Gi        # exceed -> OOMKilled (exit code 137)\n    # no cpu limit: avoid throttling, rely on requests for fair share\nenv:\n  - name: JAVA_TOOL_OPTIONS\n    value: \"-XX:MaxRAMPercentage=75\"\n\n# kubectl top pods -n shop\n# kubectl describe node <node> | grep -A5 'Allocated resources'",
+     "pitfalls": [
+      "No requests (pods packed onto overloaded nodes).",
+      "-Xmx equal to the memory limit.",
+      "Tight CPU limits causing throttling and latency spikes."
+     ],
+     "quiz": [
+      {
+       "q": "What does the scheduler use to place pods?",
+       "right": "Resource requests",
+       "wrong": [
+        "Limits",
+        "Actual usage",
+        "Image size"
+       ],
+       "why": "Requests are reservations."
+      },
+      {
+       "q": "A container exceeds its memory limit. What happens?",
+       "right": "It's OOM-killed and restarted",
+       "wrong": [
+        "It's throttled",
+        "It gets more memory",
+        "The node reboots"
+       ],
+       "why": "CPU is throttled; memory is killed."
+      }
+     ],
+     "lang": "yaml"
+    }
+   ]
+  },
+  {
+   "id": "k8s-scale",
+   "level": "INTERMEDIATE",
+   "title": "Scaling and scheduling",
+   "emoji": "📈",
+   "blurb": "Autoscaling, affinity, disruptions and jobs.",
+   "topics": [
+    {
+     "id": "k8s-hpa",
+     "title": "Horizontal Pod Autoscaler and cluster autoscaling",
+     "simple": "Adding more cashiers when the queue grows and sending them home when it's quiet, and if every till is taken, opening another floor of the shop (a new node).",
+     "pro": "The HorizontalPodAutoscaler adjusts replica counts to keep a metric near a target: CPU or memory utilisation relative to requests, or custom/external metrics (requests per second, queue length via KEDA). Cluster Autoscaler or Karpenter adds nodes when pods can't be scheduled and removes underused ones.",
+     "inside": [
+      "HPA formula: desired = ceil(current × currentMetric / target); with CPU at 90% vs a 60% target and 4 pods, it scales to 6.",
+      "Utilisation is relative to requests, so wrong requests make the HPA wrong.",
+      "Scale-down is deliberately slow (stabilisation window, default 5 minutes) to avoid flapping.",
+      "KEDA scales on event sources (Kafka lag, SQS depth, cron) and can scale to zero.",
+      "New nodes take minutes; keep headroom or overprovisioning pods for sudden spikes, and remember JVM warm-up."
+     ],
+     "code": "apiVersion: autoscaling/v2\nkind: HorizontalPodAutoscaler\nmetadata: { name: shop, namespace: shop }\nspec:\n  scaleTargetRef: { apiVersion: apps/v1, kind: Deployment, name: shop }\n  minReplicas: 3\n  maxReplicas: 30\n  metrics:\n    - type: Resource\n      resource: { name: cpu, target: { type: Utilization, averageUtilization: 60 } }\n  behavior:\n    scaleDown: { stabilizationWindowSeconds: 300 }\n\n# kubectl get hpa -n shop -w",
+     "pitfalls": [
+      "HPA on pods with no CPU requests.",
+      "Scaling on CPU for I/O-bound services (use RPS or queue length).",
+      "maxReplicas higher than the database can handle."
+     ],
+     "quiz": [
+      {
+       "q": "4 pods run at 90% CPU with a 60% target. Desired replicas?",
+       "right": "6",
+       "wrong": [
+        "4",
+        "5",
+        "9"
+       ],
+       "why": "ceil(4 × 90 / 60) = 6."
+      },
+      {
+       "q": "What adds nodes when pods can't be scheduled?",
+       "right": "Cluster Autoscaler or Karpenter",
+       "wrong": [
+        "The HPA",
+        "kube-proxy",
+        "etcd"
+       ],
+       "why": "The HPA only changes replica counts."
+      }
+     ],
+     "lang": "yaml"
+    },
+    {
+     "id": "k8s-placement",
+     "title": "Scheduling: affinity, spreading and taints",
+     "simple": "Seating guests at a wedding: keep the families spread across tables so one table collapsing doesn't ruin everything, seat some near the stage, and keep the VIP tables for VIPs only.",
+     "pro": "The scheduler filters nodes that fit (resources, selectors, taints) and scores the rest. You influence it with nodeSelector and node affinity (which nodes), pod anti-affinity and topology spread constraints (spread replicas across nodes and zones), and taints/tolerations (keep pods off nodes unless they tolerate the taint).",
+     "inside": [
+      "topologySpreadConstraints with topologyKey: topology.kubernetes.io/zone keeps replicas balanced across availability zones.",
+      "Taints repel pods; tolerations allow them. Common for GPU nodes or dedicated node pools.",
+      "Required rules (requiredDuringScheduling...) can leave pods Pending; preferred rules are best-effort.",
+      "PriorityClasses let important pods pre-empt less important ones when the cluster is full.",
+      "kubectl describe pod shows FailedScheduling events with the exact reasons nodes were rejected."
+     ],
+     "code": "spec:\n  topologySpreadConstraints:\n    - maxSkew: 1\n      topologyKey: topology.kubernetes.io/zone\n      whenUnsatisfiable: DoNotSchedule\n      labelSelector: { matchLabels: { app: shop } }\n  affinity:\n    nodeAffinity:\n      requiredDuringSchedulingIgnoredDuringExecution:\n        nodeSelectorTerms:\n          - matchExpressions: [ { key: node-pool, operator: In, values: [general] } ]\n  tolerations:\n    - { key: dedicated, operator: Equal, value: batch, effect: NoSchedule }\n\n# kubectl taint nodes gpu-1 dedicated=gpu:NoSchedule",
+     "pitfalls": [
+      "All replicas on one node or zone.",
+      "Hard constraints that make pods unschedulable.",
+      "Ignoring FailedScheduling events."
+     ],
+     "quiz": [
+      {
+       "q": "What keeps replicas balanced across availability zones?",
+       "right": "Topology spread constraints on the zone label",
+       "wrong": [
+        "A bigger replica count",
+        "Taints",
+        "ConfigMaps"
+       ],
+       "why": "maxSkew limits the imbalance."
+      },
+      {
+       "q": "What does a taint do?",
+       "right": "Repels pods that don't tolerate it",
+       "wrong": [
+        "Speeds up a node",
+        "Deletes pods",
+        "Encrypts traffic"
+       ],
+       "why": "Used for dedicated or special nodes."
+      }
+     ],
+     "lang": "yaml"
+    },
+    {
+     "id": "k8s-disruptions",
+     "title": "Pod disruption budgets and safe maintenance",
+     "simple": "Agreeing with the building manager: 'you can repaint the floors, but never take more than one of our three cashiers away at a time'.",
+     "pro": "Voluntary disruptions (node drains for upgrades, autoscaler scale-down) respect PodDisruptionBudgets: minAvailable or maxUnavailable for a set of pods. Combined with multiple replicas, spreading and graceful shutdown, they keep services available during cluster maintenance.",
+     "inside": [
+      "kubectl drain evicts pods through the Eviction API, which refuses evictions that would violate a PDB.",
+      "A PDB of minAvailable: 100% (or maxUnavailable: 0) blocks drains forever; leave room for at least one pod to move.",
+      "PDBs don't protect against involuntary disruptions (node crashes); replicas and spreading do.",
+      "Graceful shutdown: SIGTERM → app stops accepting work, finishes in-flight requests within terminationGracePeriodSeconds.",
+      "Single-replica deployments can't be drained without downtime, no matter the PDB."
+     ],
+     "code": "apiVersion: policy/v1\nkind: PodDisruptionBudget\nmetadata: { name: shop, namespace: shop }\nspec:\n  maxUnavailable: 1\n  selector: { matchLabels: { app: shop } }\n\n# node maintenance\n# kubectl cordon node-7\n# kubectl drain node-7 --ignore-daemonsets --delete-emptydir-data\n# kubectl uncordon node-7",
+     "pitfalls": [
+      "No PDBs, so upgrades take down every replica at once.",
+      "PDBs that block all evictions.",
+      "Single replicas for important services."
+     ],
+     "quiz": [
+      {
+       "q": "What does a PodDisruptionBudget protect against?",
+       "right": "Voluntary disruptions like node drains",
+       "wrong": [
+        "Node hardware failures",
+        "Bugs in the app",
+        "Network partitions"
+       ],
+       "why": "Involuntary failures need replicas and spreading."
+      },
+      {
+       "q": "Why is maxUnavailable: 0 a problem?",
+       "right": "Drains can never evict the pods, blocking maintenance",
+       "wrong": [
+        "It deletes pods",
+        "It disables scaling",
+        "It's invalid YAML"
+       ],
+       "why": "Always allow some movement."
+      }
+     ],
+     "lang": "yaml"
+    },
+    {
+     "id": "k8s-jobs",
+     "title": "Jobs, CronJobs and DaemonSets",
+     "simple": "Hiring someone for a one-off task (Job), booking a cleaner every night at 2 AM (CronJob), and placing one security guard at every building entrance (DaemonSet).",
+     "pro": "Jobs run pods to completion with retries (backoffLimit), parallelism and indexed completions. CronJobs create Jobs on a schedule with concurrency policies. DaemonSets run one pod per (matching) node for agents like log shippers, monitoring and CNI plugins.",
+     "inside": [
+      "concurrencyPolicy: Forbid stops a new run if the previous one is still running; Replace kills it.",
+      "CronJobs can miss or double-run around controller restarts; make jobs idempotent.",
+      "ttlSecondsAfterFinished cleans up finished Jobs and their pods automatically.",
+      "Indexed Jobs give each pod a completion index, useful for splitting work into shards.",
+      "timeZone on CronJobs (stable since 1.27) avoids UTC confusion."
+     ],
+     "code": "apiVersion: batch/v1\nkind: CronJob\nmetadata: { name: purge-carts, namespace: shop }\nspec:\n  schedule: \"0 2 * * *\"\n  timeZone: Asia/Kolkata\n  concurrencyPolicy: Forbid\n  jobTemplate:\n    spec:\n      backoffLimit: 3\n      ttlSecondsAfterFinished: 86400\n      template:\n        spec:\n          restartPolicy: OnFailure\n          containers:\n            - name: purge\n              image: ghcr.io/acme/shop-tools:1.4.1\n              args: [\"purge-expired-carts\"]",
+     "pitfalls": [
+      "Non-idempotent scheduled jobs.",
+      "Finished Jobs piling up forever.",
+      "Using a Deployment for one-off batch work."
+     ],
+     "quiz": [
+      {
+       "q": "Which workload runs one pod on every node?",
+       "right": "DaemonSet",
+       "wrong": [
+        "Deployment",
+        "Job",
+        "StatefulSet"
+       ],
+       "why": "Typical for log and monitoring agents."
+      },
+      {
+       "q": "What does concurrencyPolicy: Forbid do?",
+       "right": "Skips a new run while the previous one is still running",
+       "wrong": [
+        "Runs jobs in parallel",
+        "Deletes old jobs",
+        "Disables the CronJob"
+       ],
+       "why": "Prevents overlapping runs."
+      }
+     ],
+     "lang": "yaml"
+    }
+   ]
+  },
+  {
+   "id": "k8s-advanced",
+   "level": "ADVANCED",
+   "title": "Networking, storage and security",
+   "emoji": "🔐",
+   "blurb": "Cluster networking, persistent storage, RBAC and policies.",
+   "topics": [
+    {
+     "id": "k8s-networking",
+     "title": "Cluster networking and network policies",
+     "simple": "Every flat in a city-sized building gets its own phone number that works from any other flat, no switchboard needed. Network policies are the rules about which flats may call which.",
+     "pro": "Kubernetes requires a flat network: every pod can reach every other pod by IP without NAT. CNI plugins (Cilium, Calico, AWS VPC CNI) implement it. Services add stable virtual IPs, CoreDNS provides names, and NetworkPolicies restrict traffic between pods; by default everything is allowed.",
+     "inside": [
+      "CNI plugins assign pod IPs (from an overlay range or directly from the VPC) and program routes or eBPF.",
+      "NetworkPolicies are only enforced if the CNI supports them (Calico and Cilium do; some basic CNIs don't).",
+      "A default-deny policy per namespace plus explicit allows is the secure baseline; remember to allow DNS egress to kube-dns.",
+      "Service mesh (Istio, Linkerd) adds mTLS and L7 policies on top; Cilium can enforce L7 policies with eBPF.",
+      "Pod CIDR exhaustion is a real limit on VPC-native CNIs; plan IP ranges for maximum pod counts."
+     ],
+     "code": "# default deny in the namespace\napiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata: { name: default-deny, namespace: shop }\nspec:\n  podSelector: {}\n  policyTypes: [Ingress, Egress]\n---\n# allow app -> postgres, and DNS\napiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata: { name: app-egress, namespace: shop }\nspec:\n  podSelector: { matchLabels: { app: shop } }\n  policyTypes: [Egress]\n  egress:\n    - to: [ { podSelector: { matchLabels: { app: postgres } } } ]\n      ports: [ { port: 5432 } ]\n    - to: [ { namespaceSelector: {}, podSelector: { matchLabels: { k8s-app: kube-dns } } } ]\n      ports: [ { port: 53, protocol: UDP } ]",
+     "pitfalls": [
+      "Assuming pods are isolated by default.",
+      "A default-deny egress policy that also blocks DNS.",
+      "NetworkPolicies on a CNI that ignores them."
+     ],
+     "quiz": [
+      {
+       "q": "By default, can any pod talk to any other pod?",
+       "right": "Yes, until NetworkPolicies restrict it",
+       "wrong": [
+        "No, everything is blocked",
+        "Only within a namespace",
+        "Only through Services"
+       ],
+       "why": "Kubernetes networking is open by default."
+      },
+      {
+       "q": "What do you usually forget with default-deny egress?",
+       "right": "Allowing DNS to kube-dns",
+       "wrong": [
+        "Allowing HTTPS",
+        "Allowing localhost",
+        "Allowing the API server always"
+       ],
+       "why": "Without DNS nothing resolves."
+      }
+     ],
+     "lang": "yaml"
+    },
+    {
+     "id": "k8s-storage",
+     "title": "Persistent volumes and StatefulSets",
+     "simple": "Hotel guests (pods) change rooms often, but some carry luggage they must keep. The hotel provides labelled storage lockers (persistent volumes) that follow each guest to whichever room they move to.",
+     "pro": "PersistentVolumeClaims request storage; StorageClasses provision it dynamically through CSI drivers (EBS, Persistent Disk, Azure Disk, Ceph). StatefulSets give each replica a stable identity (db-0, db-1), stable DNS and its own PVC via volumeClaimTemplates, and start and stop replicas in order.",
+     "inside": [
+      "Access modes: ReadWriteOnce (one node), ReadWriteOncePod, ReadOnlyMany, ReadWriteMany (needs a shared filesystem like EFS/NFS).",
+      "Block volumes are zonal: a pod using an EBS volume in zone a can't move to zone b; WaitForFirstConsumer binding picks the zone with the pod.",
+      "reclaimPolicy: Retain keeps the disk when the PVC is deleted; Delete removes it.",
+      "VolumeSnapshots give CSI-level backups; application-consistent backups still need the database's own tools.",
+      "Running databases on Kubernetes is viable with operators (CloudNativePG, Strimzi for Kafka), but managed services are often simpler."
+     ],
+     "code": "apiVersion: apps/v1\nkind: StatefulSet\nmetadata: { name: pg, namespace: shop }\nspec:\n  serviceName: pg\n  replicas: 1\n  selector: { matchLabels: { app: pg } }\n  template:\n    metadata: { labels: { app: pg } }\n    spec:\n      containers:\n        - name: postgres\n          image: postgres:17\n          volumeMounts: [ { name: data, mountPath: /var/lib/postgresql/data } ]\n  volumeClaimTemplates:\n    - metadata: { name: data }\n      spec:\n        accessModes: [ReadWriteOnce]\n        storageClassName: gp3\n        resources: { requests: { storage: 50Gi } }",
+     "pitfalls": [
+      "Databases in Deployments with ephemeral storage.",
+      "Expecting ReadWriteOnce volumes to attach to pods on several nodes.",
+      "reclaimPolicy Delete on irreplaceable data without backups."
+     ],
+     "quiz": [
+      {
+       "q": "What does a StatefulSet's volumeClaimTemplates provide?",
+       "right": "A separate persistent volume claim per replica",
+       "wrong": [
+        "One shared disk for all replicas",
+        "Temporary storage",
+        "Config files"
+       ],
+       "why": "data-pg-0, data-pg-1, ..."
+      },
+      {
+       "q": "Why might a pod with an EBS volume stay Pending after its node dies?",
+       "right": "The volume is zonal and no node is available in that zone",
+       "wrong": [
+        "EBS is read-only",
+        "The image is missing",
+        "Services are down"
+       ],
+       "why": "Block volumes can't cross zones."
+      }
+     ],
+     "lang": "yaml"
+    },
+    {
+     "id": "k8s-rbac",
+     "title": "RBAC, service accounts and pod security",
+     "simple": "Staff badges that list exactly which doors each person may open, separate badges for machines (service accounts), and building rules that ban dangerous tools on every floor.",
+     "pro": "RBAC grants verbs (get, list, create, delete...) on resources through Roles (namespace) and ClusterRoles (cluster-wide), bound to users, groups or service accounts. Pods run as service accounts with tokens for the API server; cloud workload identity (IRSA/EKS Pod Identity, GKE Workload Identity) maps them to cloud IAM. Pod Security Admission enforces baseline/restricted standards.",
+     "inside": [
+      "Least privilege: most apps need no Kubernetes API access at all; set automountServiceAccountToken: false.",
+      "list or watch on Secrets effectively grants reading all of them; be careful with wildcard rules.",
+      "kubectl auth can-i lets you test permissions as any user or service account.",
+      "The restricted Pod Security Standard requires non-root, no privilege escalation, dropped capabilities and a seccomp profile.",
+      "Policy engines (Kyverno, OPA Gatekeeper) add custom rules: signed images only, required labels, no :latest."
+     ],
+     "code": "apiVersion: rbac.authorization.k8s.io/v1\nkind: Role\nmetadata: { name: config-reader, namespace: shop }\nrules:\n  - apiGroups: [\"\"]\n    resources: [configmaps]\n    verbs: [get, list, watch]\n---\napiVersion: rbac.authorization.k8s.io/v1\nkind: RoleBinding\nmetadata: { name: shop-config-reader, namespace: shop }\nsubjects: [ { kind: ServiceAccount, name: shop, namespace: shop } ]\nroleRef: { kind: Role, name: config-reader, apiGroup: rbac.authorization.k8s.io }\n---\n# enforce the restricted standard for the namespace\napiVersion: v1\nkind: Namespace\nmetadata:\n  name: shop\n  labels: { pod-security.kubernetes.io/enforce: restricted }\n\n# kubectl auth can-i get secrets -n shop --as=system:serviceaccount:shop:shop",
+     "pitfalls": [
+      "cluster-admin for CI pipelines or apps.",
+      "Default service account tokens mounted everywhere.",
+      "Privileged pods allowed in app namespaces."
+     ],
+     "quiz": [
+      {
+       "q": "Role vs ClusterRole?",
+       "right": "A Role applies within one namespace; a ClusterRole cluster-wide (or reused across namespaces)",
+       "wrong": [
+        "They're identical",
+        "ClusterRoles are for users only",
+        "Roles can't be bound"
+       ],
+       "why": "Bindings attach them to subjects."
+      },
+      {
+       "q": "How do you check what a service account may do?",
+       "right": "kubectl auth can-i ... --as=system:serviceaccount:ns:name",
+       "wrong": [
+        "Read its token",
+        "Check the Dockerfile",
+        "kubectl logs"
+       ],
+       "why": "It evaluates RBAC for that identity."
+      }
+     ],
+     "lang": "yaml"
+    }
+   ]
+  },
+  {
+   "id": "k8s-expert",
+   "level": "EXPERT",
+   "title": "Operating at scale",
+   "emoji": "🏗️",
+   "blurb": "Helm and GitOps, operators, upgrades and debugging.",
+   "topics": [
+    {
+     "id": "k8s-gitops",
+     "title": "Helm, Kustomize and GitOps",
+     "simple": "Instead of builders changing the building whenever someone shouts, the approved blueprint lives in one cabinet (git), and a site manager (Argo CD) constantly makes the building match the blueprint.",
+     "pro": "Helm packages manifests as charts with templated values; Kustomize overlays plain YAML per environment. GitOps tools (Argo CD, Flux) watch a git repository and continuously sync the cluster to it: deployments happen through pull requests, drift is detected and reverted, and history is git history.",
+     "inside": [
+      "Helm renders templates with values files and tracks releases (helm upgrade --install, helm rollback).",
+      "Kustomize bases + overlays avoid templating: dev/staging/prod patch replicas, resources and images.",
+      "Pull-based GitOps means CI never needs cluster credentials; the in-cluster agent pulls.",
+      "Image updates can be automated (Argo CD Image Updater, Flux image automation) by committing new tags to git.",
+      "Keep secrets out of git or encrypt them (SOPS, Sealed Secrets) / sync them from a manager (External Secrets)."
+     ],
+     "code": "# kustomize overlay: k8s/overlays/prod/kustomization.yaml\nresources: [ ../../base ]\nimages:\n  - name: ghcr.io/acme/shop\n    newTag: 1.4.1\npatches:\n  - target: { kind: Deployment, name: shop }\n    patch: |-\n      - op: replace\n        path: /spec/replicas\n        value: 6\n---\n# Argo CD Application\napiVersion: argoproj.io/v1alpha1\nkind: Application\nmetadata: { name: shop-prod, namespace: argocd }\nspec:\n  source: { repoURL: https://github.com/acme/shop-deploy, path: k8s/overlays/prod, targetRevision: main }\n  destination: { server: https://kubernetes.default.svc, namespace: shop }\n  syncPolicy: { automated: { prune: true, selfHeal: true } }",
+     "pitfalls": [
+      "kubectl apply from laptops in production.",
+      "Plain secrets committed to the GitOps repo.",
+      "Helm charts with hundreds of values nobody understands."
+     ],
+     "quiz": [
+      {
+       "q": "What does GitOps' selfHeal do?",
+       "right": "Reverts manual changes that drift from git",
+       "wrong": [
+        "Restarts crashed pods",
+        "Fixes bugs",
+        "Backs up etcd"
+       ],
+       "why": "Git stays the source of truth."
+      },
+      {
+       "q": "Kustomize vs Helm?",
+       "right": "Kustomize patches plain YAML with overlays; Helm renders templates with values",
+       "wrong": [
+        "They're the same tool",
+        "Helm only works with Kustomize",
+        "Kustomize builds images"
+       ],
+       "why": "Both are common; pick per team."
+      }
+     ],
+     "lang": "yaml"
+    },
+    {
+     "id": "k8s-operators",
+     "title": "Custom resources and operators",
+     "simple": "Teaching the harbour master a new kind of cargo: you define what a 'PostgreSQL cluster' order looks like, and hire a specialist who knows how to set one up, back it up, fail it over and upgrade it.",
+     "pro": "CustomResourceDefinitions (CRDs) extend the Kubernetes API with your own types; an operator is a controller that reconciles those resources using domain knowledge. Operators automate day-2 operations for databases (CloudNativePG), Kafka (Strimzi), certificates (cert-manager) and more.",
+     "inside": [
+      "A CRD adds a new resource type with a schema; kubectl and RBAC work with it like built-ins.",
+      "The operator watches its resources, compares desired with actual state and takes steps (create StatefulSets, run backups, promote replicas), recording progress in .status.",
+      "Frameworks: Kubebuilder and Operator SDK (Go), Java Operator SDK (Java/Quarkus/Spring).",
+      "Operators run with significant privileges; vet them like any critical dependency.",
+      "Not everything needs an operator: a Helm chart is enough when there are no ongoing operational decisions."
+     ],
+     "code": "# with the CloudNativePG operator installed, a whole HA Postgres is one resource\napiVersion: postgresql.cnpg.io/v1\nkind: Cluster\nmetadata: { name: shop-db, namespace: shop }\nspec:\n  instances: 3\n  storage: { size: 50Gi, storageClass: gp3 }\n  backup:\n    barmanObjectStore:\n      destinationPath: s3://acme-backups/shop-db\n      s3Credentials: { inheritFromIAMRole: true }\n\n# cert-manager: certificates as resources\napiVersion: cert-manager.io/v1\nkind: Certificate\nmetadata: { name: shop-tls, namespace: shop }\nspec:\n  secretName: shop-tls\n  dnsNames: [ shop.example.com ]\n  issuerRef: { name: letsencrypt, kind: ClusterIssuer }",
+     "pitfalls": [
+      "Writing an operator for something a chart can do.",
+      "Installing operators without reviewing their permissions.",
+      "Ignoring .status conditions when something fails."
+     ],
+     "quiz": [
+      {
+       "q": "What is an operator?",
+       "right": "A controller that manages custom resources with domain-specific automation",
+       "wrong": [
+        "A human admin",
+        "A kubectl plugin",
+        "A container image"
+       ],
+       "why": "It encodes operational knowledge."
+      },
+      {
+       "q": "What does a CRD add?",
+       "right": "A new resource type to the Kubernetes API",
+       "wrong": [
+        "A node",
+        "A namespace",
+        "A network plugin"
+       ],
+       "why": "Operators reconcile those resources."
+      }
+     ],
+     "lang": "yaml"
+    },
+    {
+     "id": "k8s-debugging",
+     "title": "Debugging and upgrading clusters",
+     "simple": "A mechanic's routine: read the dashboard warnings (events), listen to the engine (logs), plug in a diagnostic tool (debug containers), and service the car on schedule (upgrades) instead of waiting for a breakdown.",
+     "pro": "Debug from the outside in: kubectl get/describe (status, events), logs (including --previous for crashed containers), exec or ephemeral debug containers, port-forward, then node-level checks. Common states: Pending (scheduling), ImagePullBackOff (registry/auth), CrashLoopBackOff (app exits), OOMKilled, readiness failing. Upgrade clusters regularly; each minor version is supported for about 14 months.",
+     "inside": [
+      "kubectl get events --sort-by=.lastTimestamp shows recent problems across a namespace.",
+      "kubectl logs --previous shows output from the container instance that crashed.",
+      "kubectl debug -it pod/x --image=busybox --target=app adds an ephemeral container sharing the app's process namespace.",
+      "Upgrades: control plane first, then node pools, one minor version at a time; check deprecated APIs (kubent, pluto) before upgrading.",
+      "Keep add-ons (CNI, CSI, ingress, cert-manager) compatible with the new version."
+     ],
+     "code": "kubectl get pods -n shop\nkubectl describe pod shop-7d9f8-abcde -n shop | tail -20    # events: why Pending / BackOff\nkubectl logs shop-7d9f8-abcde -n shop --previous            # the crashed run\nkubectl get events -n shop --sort-by=.lastTimestamp | tail\nkubectl debug -it pod/shop-7d9f8-abcde -n shop --image=nicolaka/netshoot --target=app\nkubectl port-forward svc/shop 8080:80 -n shop\nkubectl top pods -n shop\n\n# before an upgrade: find deprecated APIs\npluto detect-helm -o wide",
+     "pitfalls": [
+      "Skipping several minor versions and getting stuck on unsupported clusters.",
+      "Deleting and recreating pods without reading events.",
+      "Ignoring --previous logs for CrashLoopBackOff."
+     ],
+     "quiz": [
+      {
+       "q": "A pod shows CrashLoopBackOff. Where's the crash output?",
+       "right": "kubectl logs --previous",
+       "wrong": [
+        "kubectl get nodes",
+        "The Service's endpoints",
+        "etcd"
+       ],
+       "why": "The current container may have just restarted."
+      },
+      {
+       "q": "ImagePullBackOff usually means…",
+       "right": "The image name/tag is wrong or registry credentials are missing",
+       "wrong": [
+        "The app crashed",
+        "The node is out of memory",
+        "A probe failed"
+       ],
+       "why": "Check the image reference and imagePullSecrets."
+      }
+     ],
+     "lang": "bash"
+    }
+   ]
+  }
+ ]
+}

@@ -6,6 +6,7 @@
   <title>System Design Lab: learn system design by running real systems</title>
   <meta name="description" content="A free system design simulator: push traffic at real architectures on AWS, watch them break, and fix them. Missions, Java and Spring lessons, and animated explainers.">
   <meta name="theme-color" content="#070B16">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%23FF2D7A'/%3E%3Cstop offset='1' stop-color='%238E2DE2'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='14' fill='url(%23g)'/%3E%3Cg stroke='%23fff' stroke-opacity='.7' stroke-width='3'%3E%3Cpath d='M19 20L46 26L29 46Z' fill='none'/%3E%3C/g%3E%3Cg fill='%23fff'%3E%3Ccircle cx='19' cy='20' r='6'/%3E%3Ccircle cx='46' cy='26' r='6'/%3E%3Ccircle cx='29' cy='46' r='6'/%3E%3C/g%3E%3C/svg%3E">
   <style>
     html, body { margin: 0; height: 100%; background: #070B16; overflow: hidden; }
     #loading { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 14px;
@@ -15,10 +16,19 @@
     #loading .bar i { display: block; width: 40%; height: 100%; background: #FF2D7A; animation: slide 1.1s ease-in-out infinite; }
     @keyframes slide { from { transform: translateX(-100%) } to { transform: translateX(260%) } }
   </style>
-  <script type="application/javascript" src="sdlab.js"></script>
+  <script>
+    // The simulator draws with WebGL2. Without it, explain instead of failing quietly.
+    window.sdlabNoGl = !document.createElement('canvas').getContext('webgl2')
+    if (!window.sdlabNoGl) document.write('<script src="sdlab.js"><\/script>')
+  </script>
 </head>
 <body>
   <div id="loading"><b>System Design Lab</b><span>Loading the simulator…</span><div class="bar"><i></i></div>
     <noscript>This simulator needs JavaScript and a recent browser (Chrome, Edge, Firefox or Safari).</noscript></div>
+  <script>
+    if (window.sdlabNoGl) document.getElementById('loading').innerHTML =
+      '<b>System Design Lab</b><span style="max-width:420px;text-align:center;line-height:1.5">This browser can\'t run the simulator: it needs WebGL 2 graphics. ' +
+      'Try the latest Chrome, Edge, Firefox or Safari, or turn on hardware acceleration in your browser\'s settings.</span>'
+  </script>
 </body>
 </html>

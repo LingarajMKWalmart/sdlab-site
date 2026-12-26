@@ -1,0 +1,714 @@
+{
+ "format": 1,
+ "version": 1,
+ "chapters": [
+  {
+   "id": "aws-basics",
+   "level": "BEGINNER",
+   "title": "Cloud basics",
+   "emoji": "☁️",
+   "blurb": "Regions, the shared responsibility model, IAM and pricing (Cloud Practitioner ground).",
+   "topics": [
+    {
+     "id": "aws-global",
+     "title": "Regions, Availability Zones and edge locations",
+     "simple": "A chain of hotels in many cities (Regions). Each city has several separate buildings with their own power and water (Availability Zones), so one building flooding doesn't close the hotel. Small kiosks at airports (edge locations) serve guests close to where they land.",
+     "pro": "AWS runs in Regions (e.g. ap-south-1 Mumbai), each with multiple isolated Availability Zones (AZs: one or more data centres with independent power, cooling and networking, connected by low-latency links). Edge locations (CloudFront, Route 53) serve content close to users. Most services are regional; some (IAM, Route 53, CloudFront) are global.",
+     "inside": [
+      "High availability means spreading across AZs: a load balancer and instances in at least two AZs survive one AZ failing.",
+      "Disaster recovery across Regions protects against a regional outage, at the cost of replication and complexity.",
+      "Choose a Region by latency to users, data-residency rules, service availability and price (prices differ by Region).",
+      "Data transfer between AZs and out to the internet costs money; within an AZ on private IPs it's usually free.",
+      "Local Zones and Wavelength bring some services closer to specific cities and 5G networks."
+     ],
+     "code": "aws ec2 describe-regions --query 'Regions[].RegionName' --output text\naws ec2 describe-availability-zones --region ap-south-1 \\\n    --query 'AvailabilityZones[].ZoneName' --output text\n# ap-south-1a  ap-south-1b  ap-south-1c\n\naws configure set region ap-south-1     # default Region for the CLI",
+     "pitfalls": [
+      "Running everything in one AZ.",
+      "Ignoring cross-AZ data transfer costs.",
+      "Picking a Region far from users."
+     ],
+     "quiz": [
+      {
+       "q": "What is an Availability Zone?",
+       "right": "One or more isolated data centres within a Region",
+       "wrong": [
+        "A country",
+        "An edge cache",
+        "A pricing plan"
+       ],
+       "why": "Spread across AZs for high availability."
+      },
+      {
+       "q": "Which protects against an entire Region failing?",
+       "right": "A multi-Region setup",
+       "wrong": [
+        "Multiple AZs",
+        "A bigger instance",
+        "An Auto Scaling group"
+       ],
+       "why": "AZs are inside one Region."
+      }
+     ],
+     "lang": "bash"
+    },
+    {
+     "id": "aws-shared",
+     "title": "The shared responsibility model",
+     "simple": "Renting a flat: the landlord is responsible for the building's structure, wiring and locks on the main door; you're responsible for locking your own door, who you give keys to and what you leave on the table.",
+     "pro": "AWS is responsible for security OF the cloud (physical data centres, hardware, the virtualisation layer, managed service infrastructure). Customers are responsible for security IN the cloud: data, identities and access, configuration, network rules, OS patching on EC2, encryption choices. The split shifts with the service: more is managed for you with Lambda or RDS than with EC2.",
+     "inside": [
+      "On EC2 you patch the operating system; on RDS AWS patches the database engine (in your maintenance window); on Lambda you only own your code and its permissions.",
+      "Most cloud breaches come from customer-side misconfiguration: public S3 buckets, over-broad IAM, leaked access keys, open security groups.",
+      "AWS provides the tools (IAM, KMS, Config, GuardDuty, Security Hub), but turning them on and acting on them is yours.",
+      "Compliance reports (SOC, ISO, PCI) for AWS's part are in AWS Artifact; your workload still needs its own controls.",
+      "This model is a core topic of the AWS Cloud Practitioner (CLF-C02) exam."
+     ],
+     "code": "Who patches what?\n────────────────────────────────────────────────────────────────\n                 EC2            RDS              Lambda\nHardware         AWS            AWS              AWS\nOS               You            AWS              AWS\nDB engine/runtime You           AWS              AWS\nNetwork rules    You (SG/NACL)  You (SG)         You (VPC config)\nIAM & data       You            You              You\n\naws s3api get-public-access-block --bucket shop-assets   # your job: keep buckets private",
+     "pitfalls": [
+      "Assuming 'it's in AWS, so it's secure'.",
+      "Unpatched EC2 instances.",
+      "Public S3 buckets by mistake."
+     ],
+     "quiz": [
+      {
+       "q": "Who patches the OS of an EC2 instance?",
+       "right": "The customer",
+       "wrong": [
+        "AWS",
+        "Nobody",
+        "The hardware vendor"
+       ],
+       "why": "EC2 is infrastructure you manage."
+      },
+      {
+       "q": "Most cloud security incidents are caused by…",
+       "right": "Customer misconfiguration (IAM, public buckets, open ports)",
+       "wrong": [
+        "AWS hardware failures",
+        "Data centre break-ins",
+        "Region outages"
+       ],
+       "why": "Security in the cloud is your part."
+      }
+     ],
+     "lang": "text"
+    },
+    {
+     "id": "aws-iam",
+     "title": "IAM: users, roles and policies",
+     "simple": "A company badge system: people get badges (users) or temporary visitor passes (roles), and each badge lists exactly which doors it opens (policies). The safest badge opens only the doors you actually need today.",
+     "pro": "IAM controls who can do what. Principals (users, roles, AWS services) are allowed or denied actions on resources by JSON policies. Prefer roles with temporary credentials over long-lived user access keys; use IAM Identity Center for people, roles for workloads (EC2 instance profiles, ECS task roles, EKS Pod Identity) and least privilege everywhere.",
+     "inside": [
+      "Policy evaluation: everything is denied by default; an explicit Allow grants access; an explicit Deny anywhere always wins.",
+      "Policies combine actions, resources and conditions (source IP, MFA, tags, VPC endpoint).",
+      "Roles are assumed via STS and return credentials that expire (typically 1 hour), which limits damage if leaked.",
+      "The root user should have MFA and be locked away; daily work never uses it.",
+      "IAM Access Analyzer finds resources shared outside your account and suggests least-privilege policies from CloudTrail activity."
+     ],
+     "code": "{\n  \"Version\": \"2012-10-17\",\n  \"Statement\": [{\n    \"Effect\": \"Allow\",\n    \"Action\": [\"s3:GetObject\", \"s3:PutObject\"],\n    \"Resource\": \"arn:aws:s3:::shop-invoices/*\",\n    \"Condition\": { \"Bool\": { \"aws:SecureTransport\": \"true\" } }\n  }]\n}\n\n# which identity am I using?\naws sts get-caller-identity\n# assume a role for temporary credentials\naws sts assume-role --role-arn arn:aws:iam::123456789012:role/shop-readonly --role-session-name asha",
+     "pitfalls": [
+      "Long-lived access keys on laptops and servers.",
+      "\"Action\": \"*\", \"Resource\": \"*\" policies.",
+      "Using the root user for everyday tasks."
+     ],
+     "quiz": [
+      {
+       "q": "An Allow and an explicit Deny both apply. Result?",
+       "right": "Denied: explicit Deny always wins",
+       "wrong": [
+        "Allowed",
+        "The newest policy wins",
+        "It depends on the Region"
+       ],
+       "why": "Default deny, explicit allow, explicit deny overrides."
+      },
+      {
+       "q": "How should an EC2-hosted app get AWS credentials?",
+       "right": "An IAM role via the instance profile",
+       "wrong": [
+        "Access keys in a config file",
+        "The root user's keys",
+        "Hard-coded in the jar"
+       ],
+       "why": "Temporary credentials rotate automatically."
+      }
+     ],
+     "lang": "json"
+    },
+    {
+     "id": "aws-pricing",
+     "title": "Pricing models and cost basics",
+     "simple": "Paying for a taxi by the kilometre (on-demand), buying a monthly pass for a route you take daily (Savings Plans / reserved), or grabbing cheap last-minute seats that can be cancelled (Spot).",
+     "pro": "AWS is pay-as-you-go. Compute can be bought On-Demand, with Savings Plans or Reserved Instances (1 or 3-year commitments for large discounts), or as Spot capacity (up to ~90% off, interruptible). Storage, requests and data transfer out are billed too. Budgets, Cost Explorer, tags and the Pricing Calculator keep spend visible.",
+     "inside": [
+      "Data transfer into AWS is generally free; out to the internet and across Regions/AZs is charged, so architecture affects the bill.",
+      "Spot suits fault-tolerant, stateless or batch work (two-minute interruption notice); Savings Plans suit steady baseline usage.",
+      "Right-sizing (smaller or Graviton/ARM instances) and turning off idle environments are often the biggest savings.",
+      "Cost allocation tags (team, service, environment) let you see who spends what.",
+      "Budgets with alerts catch surprises (a forgotten NAT gateway or a runaway log group) before the monthly bill does."
+     ],
+     "code": "# a monthly budget with an email alert at 80%\naws budgets create-budget --account-id 123456789012 \\\n  --budget '{\"BudgetName\":\"shop-monthly\",\"BudgetLimit\":{\"Amount\":\"500\",\"Unit\":\"USD\"},\"TimeUnit\":\"MONTHLY\",\"BudgetType\":\"COST\"}' \\\n  --notifications-with-subscribers '[{\"Notification\":{\"NotificationType\":\"ACTUAL\",\"ComparisonOperator\":\"GREATER_THAN\",\"Threshold\":80},\"Subscribers\":[{\"SubscriptionType\":\"EMAIL\",\"Address\":\"team@example.com\"}]}]'\n\n# cost by service last month\naws ce get-cost-and-usage --time-period Start=2026-11-01,End=2026-12-01 \\\n  --granularity MONTHLY --metrics UnblendedCost --group-by Type=DIMENSION,Key=SERVICE",
+     "pitfalls": [
+      "No budgets or alerts.",
+      "Running dev environments 24/7.",
+      "Ignoring data transfer and NAT gateway costs."
+     ],
+     "quiz": [
+      {
+       "q": "Which option suits interruptible batch jobs at a deep discount?",
+       "right": "Spot Instances",
+       "wrong": [
+        "On-Demand",
+        "Dedicated Hosts",
+        "Reserved for 3 years only"
+       ],
+       "why": "Spot can be reclaimed with a two-minute notice."
+      },
+      {
+       "q": "Which direction of data transfer is generally free?",
+       "right": "Into AWS from the internet",
+       "wrong": [
+        "Out to the internet",
+        "Between Regions",
+        "Between AZs always"
+       ],
+       "why": "Egress is what you pay for."
+      }
+     ],
+     "lang": "bash"
+    }
+   ]
+  },
+  {
+   "id": "aws-core",
+   "level": "INTERMEDIATE",
+   "title": "Core services",
+   "emoji": "🧱",
+   "blurb": "VPC networking, compute options, storage and databases.",
+   "topics": [
+    {
+     "id": "aws-vpc",
+     "title": "VPC networking",
+     "simple": "Your own private estate inside a huge city: you draw the internal roads (subnets), decide which gates open to the public road (internet gateway), and let residents send letters out without strangers coming in (NAT).",
+     "pro": "A VPC is an isolated virtual network with a CIDR range, split into subnets per AZ. Public subnets route to an Internet Gateway; private subnets reach the internet through a NAT Gateway; route tables decide traffic paths. Security groups (stateful, per resource) and network ACLs (stateless, per subnet) filter traffic. VPC endpoints reach AWS services privately.",
+     "inside": [
+      "Typical layout: load balancers in public subnets, applications and databases in private subnets, across at least two AZs.",
+      "Security groups can reference other security groups: 'allow 5432 from the app's SG' instead of IP ranges.",
+      "NAT Gateways charge per hour and per GB processed; gateway endpoints for S3 and DynamoDB avoid NAT costs for that traffic.",
+      "VPC peering connects two VPCs (non-transitive); Transit Gateway connects many VPCs and on-premises networks in a hub.",
+      "VPC Flow Logs record accepted and rejected connections for debugging and security analysis."
+     ],
+     "code": "VPC 10.0.0.0/16 (ap-south-1)\n├─ public-a  10.0.0.0/24   → Internet Gateway   [ALB]\n├─ public-b  10.0.1.0/24   → Internet Gateway   [ALB]\n├─ app-a     10.0.10.0/24  → NAT Gateway        [ECS tasks]\n├─ app-b     10.0.11.0/24  → NAT Gateway        [ECS tasks]\n├─ db-a      10.0.20.0/24  (no internet route)  [RDS primary]\n└─ db-b      10.0.21.0/24  (no internet route)  [RDS standby]\n\naws ec2 authorize-security-group-ingress --group-id sg-db \\\n  --protocol tcp --port 5432 --source-group sg-app      # only the app can reach the database",
+     "pitfalls": [
+      "Databases in public subnets.",
+      "Security groups open to 0.0.0.0/0 on database ports.",
+      "All traffic to S3 flowing through an expensive NAT Gateway."
+     ],
+     "quiz": [
+      {
+       "q": "Where should a production database usually live?",
+       "right": "In private subnets with no internet route",
+       "wrong": [
+        "In a public subnet",
+        "On an edge location",
+        "In the default VPC with a public IP"
+       ],
+       "why": "Only the app's security group should reach it."
+      },
+      {
+       "q": "Security groups vs NACLs?",
+       "right": "Security groups are stateful and per resource; NACLs are stateless and per subnet",
+       "wrong": [
+        "They're identical",
+        "NACLs are stateful",
+        "Security groups apply to whole VPCs only"
+       ],
+       "why": "Most rules belong in security groups."
+      }
+     ],
+     "lang": "text"
+    },
+    {
+     "id": "aws-compute",
+     "title": "Compute: EC2, ECS/Fargate, EKS and Lambda",
+     "simple": "Ways to get a kitchen: rent an empty kitchen and install everything yourself (EC2), rent a kitchen with chefs managed for you where you just bring recipes in boxes (Fargate), run your own kitchen franchise system (EKS), or pay a caterer per dish served (Lambda).",
+     "pro": "EC2 gives virtual machines with full control. ECS runs containers with AWS's orchestrator; with Fargate you don't manage servers at all. EKS is managed Kubernetes. Lambda runs functions on events with per-millisecond billing and automatic scaling. App Runner and Elastic Beanstalk offer simpler managed platforms.",
+     "inside": [
+      "Auto Scaling groups keep a fleet of EC2 instances healthy and sized to demand across AZs.",
+      "Fargate is often the simplest path for Spring Boot containers: task definitions, a service behind an ALB, no nodes to patch.",
+      "EKS fits teams already invested in Kubernetes tooling and portability; it costs a control-plane fee plus nodes.",
+      "Lambda suits spiky, event-driven work; JVM cold starts can be cut with SnapStart (for Java) or GraalVM native images.",
+      "Graviton (ARM) instances typically give better price-performance; Java runs well on them with multi-arch images."
+     ],
+     "code": "# ECS on Fargate: register a task definition and run a service behind a load balancer\naws ecs register-task-definition --cli-input-json file://shop-task.json\naws ecs create-service --cluster shop --service-name shop --task-definition shop:7 \\\n  --desired-count 3 --launch-type FARGATE \\\n  --network-configuration 'awsvpcConfiguration={subnets=[subnet-app-a,subnet-app-b],securityGroups=[sg-app]}' \\\n  --load-balancers targetGroupArn=arn:aws:elasticloadbalancing:...:targetgroup/shop/abc,containerName=app,containerPort=8080\n\n# Lambda (Java) with SnapStart to cut cold starts\naws lambda update-function-configuration --function-name resize-image --snap-start ApplyOn=PublishedVersions",
+     "pitfalls": [
+      "Managing EC2 fleets by hand when Fargate would do.",
+      "Lambda for long-running, steady traffic (often cheaper on containers).",
+      "Single-AZ services."
+     ],
+     "quiz": [
+      {
+       "q": "Which option runs containers without managing any servers?",
+       "right": "ECS on Fargate",
+       "wrong": [
+        "EC2 with Docker installed",
+        "EKS with self-managed nodes",
+        "Lightsail only"
+       ],
+       "why": "Fargate provisions compute per task."
+      },
+      {
+       "q": "What reduces Java Lambda cold starts?",
+       "right": "SnapStart (or native images)",
+       "wrong": [
+        "More memory only",
+        "A bigger VPC",
+        "Turning off logging"
+       ],
+       "why": "It restores a pre-initialised snapshot."
+      }
+     ],
+     "lang": "bash"
+    },
+    {
+     "id": "aws-storage",
+     "title": "Storage: S3, EBS and EFS",
+     "simple": "S3 is a vast warehouse of labelled boxes you fetch by label; EBS is a hard drive bolted to one computer; EFS is a shared network drive many computers can open at once.",
+     "pro": "S3 is object storage: virtually unlimited, highly durable (designed for 11 nines), accessed over HTTPS by bucket and key, with storage classes for cost (Standard, Intelligent-Tiering, Glacier). EBS provides block volumes for one EC2 instance in one AZ (gp3, io2). EFS is a managed NFS file system shared across instances and AZs.",
+     "inside": [
+      "S3 offers strong read-after-write consistency for all operations since December 2020.",
+      "Block Public Access, bucket policies, encryption (SSE-S3/SSE-KMS by default) and versioning protect data; lifecycle rules move or expire old objects.",
+      "Presigned URLs let clients upload or download directly to S3 without passing data through your servers.",
+      "EBS snapshots are incremental backups stored in S3; gp3 lets you set IOPS and throughput independently of size.",
+      "Use S3 for files and assets, EBS for databases on EC2, EFS when several instances need the same files."
+     ],
+     "code": "aws s3 mb s3://shop-invoices-prod --region ap-south-1\naws s3api put-bucket-versioning --bucket shop-invoices-prod --versioning-configuration Status=Enabled\naws s3 cp invoice-1001.pdf s3://shop-invoices-prod/2026/12/\n\n# let a browser upload directly for 10 minutes (presigned URL from the app)\n# S3Presigner.presignPutObject(...signatureDuration(Duration.ofMinutes(10))...)\n\n# lifecycle: move to cheaper storage after 30 days, delete after 7 years\naws s3api put-bucket-lifecycle-configuration --bucket shop-invoices-prod --lifecycle-configuration file://lifecycle.json",
+     "pitfalls": [
+      "Public buckets.",
+      "Streaming big uploads through app servers instead of presigned URLs.",
+      "No lifecycle rules (paying Standard prices for old data forever)."
+     ],
+     "quiz": [
+      {
+       "q": "Which storage would several instances mount as a shared file system?",
+       "right": "EFS",
+       "wrong": [
+        "EBS",
+        "S3 Glacier",
+        "Instance store"
+       ],
+       "why": "EBS attaches to one instance at a time (with rare multi-attach exceptions)."
+      },
+      {
+       "q": "What do presigned URLs allow?",
+       "right": "Clients to upload or download S3 objects directly with temporary permission",
+       "wrong": [
+        "Public buckets",
+        "Free storage",
+        "Mounting S3 as a disk"
+       ],
+       "why": "Your server signs; S3 handles the data."
+      }
+     ],
+     "lang": "bash"
+    },
+    {
+     "id": "aws-databases",
+     "title": "Databases: RDS, Aurora, DynamoDB and ElastiCache",
+     "simple": "Hiring a managed restaurant kitchen: you choose the menu (SQL or key-value), the kitchen staff handle cleaning, repairs and backups, and you can open a twin kitchen in another building for emergencies.",
+     "pro": "RDS runs managed relational engines (PostgreSQL, MySQL, MariaDB, Oracle, SQL Server) with automated backups, patching and Multi-AZ failover. Aurora is AWS's cloud-native MySQL/PostgreSQL-compatible engine with distributed storage and fast replicas. DynamoDB is a serverless key-value/document database with single-digit-millisecond latency at any scale. ElastiCache and MemoryDB provide managed Redis/Valkey and Memcached.",
+     "inside": [
+      "Multi-AZ keeps a synchronous standby in another AZ and fails over automatically (about a minute); read replicas are for scaling reads.",
+      "Aurora storage is replicated six ways across three AZs; replicas share the storage, so replica lag is usually low.",
+      "DynamoDB is designed around access patterns: partition key (and sort key) choices determine performance; single-table design is common.",
+      "Point-in-time recovery restores to any second in the retention window; test restores regularly.",
+      "RDS Proxy pools connections for bursty clients like Lambda."
+     ],
+     "code": "aws rds create-db-instance --db-instance-identifier shop-db --engine postgres --engine-version 17 \\\n  --db-instance-class db.r7g.large --allocated-storage 100 --storage-type gp3 \\\n  --multi-az --backup-retention-period 14 --storage-encrypted \\\n  --master-username shop --manage-master-user-password \\\n  --db-subnet-group-name shop-db-subnets --vpc-security-group-ids sg-db\n\n# DynamoDB: on-demand table keyed for 'orders by customer, newest first'\naws dynamodb create-table --table-name orders --billing-mode PAY_PER_REQUEST \\\n  --attribute-definitions AttributeName=customerId,AttributeType=S AttributeName=createdAt,AttributeType=S \\\n  --key-schema AttributeName=customerId,KeyType=HASH AttributeName=createdAt,KeyType=RANGE",
+     "pitfalls": [
+      "Single-AZ production databases.",
+      "DynamoDB tables designed like relational tables (scans everywhere).",
+      "Never testing point-in-time restores."
+     ],
+     "quiz": [
+      {
+       "q": "What does RDS Multi-AZ mainly provide?",
+       "right": "Automatic failover to a standby in another AZ",
+       "wrong": [
+        "Faster reads",
+        "Cheaper storage",
+        "Global tables"
+       ],
+       "why": "Read replicas scale reads."
+      },
+      {
+       "q": "What determines DynamoDB performance most?",
+       "right": "Choosing partition and sort keys that match access patterns",
+       "wrong": [
+        "Instance size",
+        "Number of indexes only",
+        "The Region"
+       ],
+       "why": "Design keys from queries."
+      }
+     ],
+     "lang": "bash"
+    }
+   ]
+  },
+  {
+   "id": "aws-apps",
+   "level": "ADVANCED",
+   "title": "Building on AWS",
+   "emoji": "🏗️",
+   "blurb": "Load balancing, messaging, observability and infrastructure as code.",
+   "topics": [
+    {
+     "id": "aws-elb",
+     "title": "Load balancing, DNS and CDN",
+     "simple": "A receptionist (load balancer) who sends visitors to whichever free clerk is healthy, a city directory (Route 53) that points the shop's name to that reception, and kiosks across the country (CloudFront) that keep popular items close to customers.",
+     "pro": "Application Load Balancers route HTTP(S) by host and path to target groups (EC2, ECS tasks, Lambda, IPs) with health checks and TLS termination via ACM certificates. Network Load Balancers handle TCP/UDP at very high throughput. Route 53 provides DNS with health checks and routing policies. CloudFront caches content at edge locations and fronts APIs.",
+     "inside": [
+      "Target health checks remove failing tasks from rotation; deregistration delay lets in-flight requests finish during deploys.",
+      "ACM issues and renews TLS certificates for load balancers and CloudFront automatically, at no extra cost.",
+      "Route 53 routing policies: simple, weighted (canary releases), latency-based, failover, geolocation.",
+      "AWS WAF on ALB or CloudFront blocks common attacks and applies rate limits.",
+      "CloudFront in front of S3 (with origin access control) serves static assets privately and cheaply."
+     ],
+     "code": "# ALB listener rule: /api/* to the shop service\naws elbv2 create-rule --listener-arn arn:aws:elasticloadbalancing:...:listener/app/shop/... \\\n  --priority 10 --conditions Field=path-pattern,Values='/api/*' \\\n  --actions Type=forward,TargetGroupArn=arn:aws:elasticloadbalancing:...:targetgroup/shop-api/...\n\n# weighted DNS for a 10% canary\n# shop.example.com  A ALIAS  alb-blue   weight 90\n# shop.example.com  A ALIAS  alb-green  weight 10\n\naws acm request-certificate --domain-name shop.example.com --validation-method DNS",
+     "pitfalls": [
+      "Health checks that always return 200 even when the app is broken.",
+      "Managing TLS certificates by hand.",
+      "Serving static assets from application servers."
+     ],
+     "quiz": [
+      {
+       "q": "Which load balancer routes HTTP requests by path?",
+       "right": "Application Load Balancer",
+       "wrong": [
+        "Network Load Balancer",
+        "Classic NAT Gateway",
+        "Route 53 only"
+       ],
+       "why": "ALB works at layer 7."
+      },
+      {
+       "q": "What does ACM provide for load balancers?",
+       "right": "Free, auto-renewing TLS certificates",
+       "wrong": [
+        "DNS hosting",
+        "Caching",
+        "Firewall rules"
+       ],
+       "why": "No more expired-certificate outages."
+      }
+     ],
+     "lang": "bash"
+    },
+    {
+     "id": "aws-messaging",
+     "title": "Messaging: SQS, SNS, EventBridge and MSK",
+     "simple": "SQS is a queue of work tickets that workers take one at a time; SNS is a loudspeaker announcement to every subscriber; EventBridge is a mailroom that sorts letters by their contents to the right departments; MSK is a managed Kafka archive.",
+     "pro": "SQS provides managed queues (standard: at-least-once, best-effort order; FIFO: ordered, exactly-once processing per group) with visibility timeouts and dead-letter queues. SNS fans messages out to subscribers (SQS, Lambda, HTTP, email). EventBridge routes events by content rules between services and SaaS. Amazon MSK runs Apache Kafka; Kinesis provides managed streams.",
+     "inside": [
+      "SQS visibility timeout hides a received message while it's processed; if not deleted in time, it reappears (so processing must be idempotent).",
+      "After maxReceiveCount failed attempts, SQS moves a message to the dead-letter queue.",
+      "SNS + SQS fan-out: one SNS topic delivers to several queues, each owned by a different consumer service.",
+      "EventBridge rules match on event fields and can transform, archive and replay events; EventBridge Scheduler runs scheduled tasks.",
+      "Choose SQS for work queues, SNS/EventBridge for pub/sub routing, MSK or Kinesis for high-volume ordered streams and replay."
+     ],
+     "code": "aws sqs create-queue --queue-name shop-emails-dlq\naws sqs create-queue --queue-name shop-emails --attributes '{\n  \"VisibilityTimeout\": \"60\",\n  \"RedrivePolicy\": \"{\\\"deadLetterTargetArn\\\":\\\"arn:aws:sqs:ap-south-1:123456789012:shop-emails-dlq\\\",\\\"maxReceiveCount\\\":\\\"5\\\"}\"\n}'\n\n# EventBridge rule: route paid orders over 10,000 INR to the fraud service\n{ \"source\": [\"shop.orders\"], \"detail-type\": [\"OrderPaid\"],\n  \"detail\": { \"amountMinor\": [ { \"numeric\": [\">\", 1000000] } ] } }",
+     "pitfalls": [
+      "Visibility timeouts shorter than processing time (duplicate processing).",
+      "No dead-letter queues.",
+      "Using SNS alone where messages must survive consumer downtime (add SQS)."
+     ],
+     "quiz": [
+      {
+       "q": "What happens to an SQS message not deleted before its visibility timeout ends?",
+       "right": "It becomes visible again and can be redelivered",
+       "wrong": [
+        "It's deleted",
+        "It goes to SNS",
+        "It's archived"
+       ],
+       "why": "Consumers must be idempotent."
+      },
+      {
+       "q": "How do several services each get every order event reliably?",
+       "right": "SNS topic fanning out to one SQS queue per service",
+       "wrong": [
+        "One shared SQS queue",
+        "Polling the database",
+        "A single Lambda"
+       ],
+       "why": "Each service gets its own durable queue."
+      }
+     ],
+     "lang": "json"
+    },
+    {
+     "id": "aws-observe",
+     "title": "Observability: CloudWatch, X-Ray and CloudTrail",
+     "simple": "The building's CCTV and logbooks: gauges on every machine (metrics), a diary from each worker (logs), cameras following visitors from room to room (traces), and the security desk's record of who opened which door (CloudTrail).",
+     "pro": "CloudWatch collects metrics, logs (Logs Insights for queries), alarms and dashboards. X-Ray (and the AWS Distro for OpenTelemetry) traces requests across services. CloudTrail records every API call in the account for auditing and security investigations. Container Insights and Application Signals add service-level views.",
+     "inside": [
+      "Alarms on symptoms (ALB 5xx rate, p99 latency, SQS age of oldest message) are more useful than on CPU alone.",
+      "Logs Insights queries structured JSON logs quickly; set retention per log group or pay to store logs forever.",
+      "OpenTelemetry via ADOT lets you send traces to X-Ray or other backends without vendor-specific code.",
+      "CloudTrail should be enabled for all Regions and stored in a separate, locked-down account.",
+      "Composite alarms reduce noise by alerting only when several related conditions are true."
+     ],
+     "code": "# Logs Insights: slowest endpoints in the last hour\nfields @timestamp, path, durationMs\n| filter level = \"INFO\" and ispresent(durationMs)\n| stats pct(durationMs, 99) as p99, count() as calls by path\n| sort p99 desc | limit 10\n\naws cloudwatch put-metric-alarm --alarm-name shop-5xx \\\n  --namespace AWS/ApplicationELB --metric-name HTTPCode_Target_5XX_Count \\\n  --dimensions Name=LoadBalancer,Value=app/shop/abc123 \\\n  --statistic Sum --period 60 --evaluation-periods 5 --threshold 20 \\\n  --comparison-operator GreaterThanThreshold --alarm-actions arn:aws:sns:ap-south-1:123456789012:oncall\n\naws logs put-retention-policy --log-group-name /ecs/shop --retention-in-days 30",
+     "pitfalls": [
+      "Log groups with infinite retention.",
+      "Alarms only on CPU.",
+      "CloudTrail disabled or in the same account attackers could tamper with."
+     ],
+     "quiz": [
+      {
+       "q": "Which service records who called which AWS API?",
+       "right": "CloudTrail",
+       "wrong": [
+        "CloudWatch metrics",
+        "X-Ray",
+        "Route 53"
+       ],
+       "why": "Essential for audits and investigations."
+      },
+      {
+       "q": "Why set log retention on CloudWatch log groups?",
+       "right": "Logs are kept forever by default and cost money",
+       "wrong": [
+        "To speed up queries",
+        "AWS requires it",
+        "To enable tracing"
+       ],
+       "why": "Choose retention per log group."
+      }
+     ],
+     "lang": "text"
+    },
+    {
+     "id": "aws-iac",
+     "title": "Infrastructure as code: CloudFormation, CDK and Terraform",
+     "simple": "Writing the building plans down instead of building from memory. Anyone can rebuild the same building from the plans, review changes before work starts, and see exactly what changed last month.",
+     "pro": "Infrastructure as code declares cloud resources in files kept in git, reviewed in pull requests and applied by pipelines. CloudFormation (YAML/JSON stacks) is AWS-native; the AWS CDK generates CloudFormation from Java, TypeScript or Python; Terraform/OpenTofu uses HCL with providers for many clouds and state files.",
+     "inside": [
+      "Plans and change sets show what will be created, changed or destroyed before applying.",
+      "Drift detection reveals resources changed manually outside the code.",
+      "Terraform state must be stored remotely with locking (S3 with native lockfile, or DynamoDB in older setups) and protected; it contains resource details and sometimes secrets.",
+      "Modules or constructs package standard patterns (a VPC, a service on Fargate) for reuse.",
+      "Policy as code (cfn-guard, Checkov, OPA) blocks insecure configurations in CI before they're deployed."
+     ],
+     "code": "// AWS CDK in Java: a Fargate service behind a load balancer\nVpc vpc = Vpc.Builder.create(this, \"Vpc\").maxAzs(2).build();\nCluster cluster = Cluster.Builder.create(this, \"Cluster\").vpc(vpc).build();\nApplicationLoadBalancedFargateService.Builder.create(this, \"Shop\")\n    .cluster(cluster)\n    .desiredCount(3)\n    .cpu(512).memoryLimitMiB(1024)\n    .taskImageOptions(ApplicationLoadBalancedTaskImageOptions.builder()\n        .image(ContainerImage.fromRegistry(\"ghcr.io/acme/shop:1.4.1\"))\n        .containerPort(8080).build())\n    .build();\n\n// $ cdk diff     (review)\n// $ cdk deploy   (apply via CloudFormation)",
+     "pitfalls": [
+      "Clicking resources together in the console for production.",
+      "Local Terraform state files on laptops.",
+      "Applying without reviewing the plan."
+     ],
+     "quiz": [
+      {
+       "q": "What does the AWS CDK produce under the hood?",
+       "right": "CloudFormation templates",
+       "wrong": [
+        "Terraform state",
+        "Docker images",
+        "Ansible playbooks"
+       ],
+       "why": "CDK synthesises CloudFormation."
+      },
+      {
+       "q": "What does drift detection find?",
+       "right": "Resources changed outside infrastructure code",
+       "wrong": [
+        "Bugs in application code",
+        "Slow queries",
+        "Expired certificates only"
+       ],
+       "why": "Manual changes that the code doesn't know about."
+      }
+     ],
+     "lang": "java"
+    }
+   ]
+  },
+  {
+   "id": "aws-expert",
+   "level": "EXPERT",
+   "title": "Well-architected systems",
+   "emoji": "🏛️",
+   "blurb": "Resilience, security at scale, multi-account and cost optimisation.",
+   "topics": [
+    {
+     "id": "aws-wellarchitected",
+     "title": "The Well-Architected Framework",
+     "simple": "A building inspector's checklist with six sections: is it safe, will it stay up, does it perform, does it cost too much, is it easy to run, and does it waste energy. Passing each section on purpose beats discovering gaps after a storm.",
+     "pro": "The AWS Well-Architected Framework reviews workloads against six pillars: Operational Excellence, Security, Reliability, Performance Efficiency, Cost Optimization and Sustainability. Each pillar has design principles and questions; the Well-Architected Tool records reviews and improvement plans.",
+     "inside": [
+      "Reliability principles: automatically recover from failure, test recovery procedures, scale horizontally, stop guessing capacity, manage change through automation.",
+      "Security principles: strong identity foundation, traceability, security at all layers, automate security, protect data in transit and at rest, prepare for events.",
+      "Cost principles: consumption-based pricing, measure efficiency, stop spending on undifferentiated heavy lifting (use managed services).",
+      "Reviews are most useful before launch and then periodically, turning findings into a prioritised backlog.",
+      "The pillars and their principles are a frequent topic in AWS certification exams."
+     ],
+     "code": "Pillar                  One question to ask about the shop service\n───────────────────────────────────────────────────────────────────────\nOperational excellence  Can we deploy and roll back in minutes, with runbooks?\nSecurity                Does every component have least-privilege IAM and encrypted data?\nReliability             What happens if an AZ, the database primary or a dependency fails?\nPerformance efficiency  Are instance types and caches chosen from measurements?\nCost optimization       Who owns each cost, and is idle capacity turned off?\nSustainability          Are we using efficient instances (e.g. Graviton) and right-sized storage?",
+     "pitfalls": [
+      "Reviewing only after an outage.",
+      "Treating the pillars as a one-time checklist.",
+      "Optimising one pillar (cost) at the expense of another (reliability) without deciding consciously."
+     ],
+     "quiz": [
+      {
+       "q": "How many pillars does the Well-Architected Framework have?",
+       "right": "Six",
+       "wrong": [
+        "Four",
+        "Five",
+        "Ten"
+       ],
+       "why": "Sustainability was added as the sixth in 2021."
+      },
+      {
+       "q": "Which pillar covers 'test recovery procedures'?",
+       "right": "Reliability",
+       "wrong": [
+        "Cost optimization",
+        "Sustainability",
+        "Performance efficiency"
+       ],
+       "why": "Recovery you haven't tested may not work."
+      }
+     ],
+     "lang": "text"
+    },
+    {
+     "id": "aws-resilience",
+     "title": "Designing for failure: multi-AZ and disaster recovery",
+     "simple": "Keeping spare keys at a neighbour's (backups), a second car parked on another street (standby), or a whole second house ready in another city (multi-Region). Each costs more and gets you back on the road faster.",
+     "pro": "Design with failure in mind: run across multiple AZs, make components stateless, use managed services with built-in replication, and choose a disaster recovery strategy by RTO (how fast to recover) and RPO (how much data you can lose): backup & restore, pilot light, warm standby, or multi-site active-active.",
+     "inside": [
+      "Backup & restore: cheapest, RTO hours. Pilot light: core data replicated, compute off. Warm standby: scaled-down copy running. Active-active: full capacity in several Regions, near-zero RTO.",
+      "Aurora Global Database, DynamoDB global tables and S3 Cross-Region Replication provide cross-Region data copies.",
+      "Static stability: the system keeps working during a failure without needing to make changes (pre-provisioned capacity in each AZ).",
+      "Chaos experiments with AWS Fault Injection Service verify that failover actually works.",
+      "Route 53 health checks and failover routing (or Application Recovery Controller) shift traffic between Regions."
+     ],
+     "code": "Strategy          RTO        RPO          Relative cost\n──────────────────────────────────────────────────────\nBackup & restore  hours      hours        $\nPilot light       10s of min minutes      $$\nWarm standby      minutes    seconds      $$$\nActive-active     ~zero      ~zero        $$$$\n\n# prove AZ failover works: stop instances in one AZ during a game day\naws fis start-experiment --experiment-template-id EXT123abc",
+     "pitfalls": [
+      "Never testing failover.",
+      "Choosing active-active without needing it (and its data-consistency complexity).",
+      "Backups in the same account and Region as production only."
+     ],
+     "quiz": [
+      {
+       "q": "What does RPO describe?",
+       "right": "How much data loss (in time) is acceptable",
+       "wrong": [
+        "How fast you recover",
+        "Cost per hour",
+        "Number of Regions"
+       ],
+       "why": "RTO is the recovery time."
+      },
+      {
+       "q": "Which DR strategy keeps a scaled-down copy of the system running?",
+       "right": "Warm standby",
+       "wrong": [
+        "Backup & restore",
+        "Pilot light",
+        "Cold storage"
+       ],
+       "why": "Scale it up on failover."
+      }
+     ],
+     "lang": "text"
+    },
+    {
+     "id": "aws-accounts",
+     "title": "Multi-account strategy and security at scale",
+     "simple": "A company with separate buildings for production, testing and finance, each with its own locks, plus a head office that sets rules every building must follow and keeps a copy of every security camera.",
+     "pro": "Use multiple AWS accounts as isolation boundaries (per environment, team or workload), organised with AWS Organizations and set up with Control Tower or a landing zone. Service control policies set guardrails across accounts; IAM Identity Center provides single sign-on; centralised logging, GuardDuty, Security Hub and Config watch everything.",
+     "inside": [
+      "Accounts are the strongest isolation boundary in AWS: a mistake or breach in dev can't touch prod resources in another account.",
+      "SCPs restrict what even administrators can do in member accounts (deny leaving the organisation, deny unapproved Regions, deny disabling CloudTrail).",
+      "A dedicated log-archive account receives CloudTrail and Config logs that workload accounts can't delete.",
+      "GuardDuty detects threats from logs and DNS; Security Hub aggregates findings against benchmarks like CIS.",
+      "Per-account budgets and tags make costs attributable to teams."
+     ],
+     "code": "{\n  \"Version\": \"2012-10-17\",\n  \"Statement\": [\n    { \"Sid\": \"DenyOutsideIndiaAndSingapore\", \"Effect\": \"Deny\", \"NotAction\": [\"iam:*\", \"organizations:*\", \"sts:*\", \"support:*\"],\n      \"Resource\": \"*\",\n      \"Condition\": { \"StringNotEquals\": { \"aws:RequestedRegion\": [\"ap-south-1\", \"ap-southeast-1\"] } } },\n    { \"Sid\": \"ProtectCloudTrail\", \"Effect\": \"Deny\",\n      \"Action\": [\"cloudtrail:StopLogging\", \"cloudtrail:DeleteTrail\"], \"Resource\": \"*\" }\n  ]\n}\n// an SCP attached to the 'workloads' organisational unit",
+     "pitfalls": [
+      "Dev, test and prod in one account.",
+      "Everyone using long-lived IAM users per account.",
+      "Logs stored where a compromised account can delete them."
+     ],
+     "quiz": [
+      {
+       "q": "What do service control policies do?",
+       "right": "Set maximum permissions for accounts in an organisation",
+       "wrong": [
+        "Grant permissions to users",
+        "Encrypt data",
+        "Monitor costs"
+       ],
+       "why": "Even admins can't exceed them."
+      },
+      {
+       "q": "Why separate production into its own account?",
+       "right": "Accounts are strong isolation boundaries",
+       "wrong": [
+        "It's cheaper",
+        "AWS requires one per Region",
+        "To use more Regions"
+       ],
+       "why": "Mistakes in dev can't reach prod."
+      }
+     ],
+     "lang": "json"
+    },
+    {
+     "id": "aws-cost",
+     "title": "Cost optimisation in practice",
+     "simple": "Running a household budget: know where the money goes, switch off lights in empty rooms, buy monthly passes for daily journeys, and stop paying for that gym membership nobody uses.",
+     "pro": "Cost optimisation is continuous: visibility (tags, Cost Explorer, Cost and Usage Reports), right-sizing (Compute Optimizer), commitment discounts for steady usage (Savings Plans), Spot for flexible work, storage tiering and lifecycle rules, scheduling non-production off-hours, and architecture choices that cut data transfer and idle capacity.",
+     "inside": [
+      "Common hidden costs: NAT Gateway data processing, cross-AZ traffic, idle load balancers, unattached EBS volumes and old snapshots, CloudWatch Logs without retention.",
+      "Compute Optimizer recommends smaller or different instance types from actual utilisation.",
+      "Savings Plans commit to a $/hour spend for 1 or 3 years and apply across instance families (Compute Savings Plans also cover Fargate and Lambda).",
+      "Graviton instances usually cost less for the same work; multi-arch images make switching easy.",
+      "FinOps puts cost data in front of engineering teams, so cost becomes a design input like latency."
+     ],
+     "code": "# find waste\naws ec2 describe-volumes --filters Name=status,Values=available \\\n  --query 'Volumes[].[VolumeId,Size,CreateTime]' --output table          # unattached EBS\naws compute-optimizer get-ec2-instance-recommendations \\\n  --query 'instanceRecommendations[].[instanceArn,finding,recommendationOptions[0].instanceType]'\n\n# stop dev every evening (EventBridge Scheduler -> ECS UpdateService desiredCount=0)\n# cron(0 20 ? * MON-FRI *)  Asia/Kolkata\n\n# top 5 services by cost this month\naws ce get-cost-and-usage --time-period Start=2026-12-01,End=2026-12-24 --granularity MONTHLY \\\n  --metrics UnblendedCost --group-by Type=DIMENSION,Key=SERVICE",
+     "pitfalls": [
+      "Nobody owning the bill.",
+      "Commitments bought before right-sizing.",
+      "Ignoring data transfer and NAT costs in architecture reviews."
+     ],
+     "quiz": [
+      {
+       "q": "What should you do before buying Savings Plans?",
+       "right": "Right-size and remove waste first",
+       "wrong": [
+        "Buy the maximum immediately",
+        "Move to another Region",
+        "Turn off monitoring"
+       ],
+       "why": "Otherwise you commit to paying for waste."
+      },
+      {
+       "q": "Which tool recommends better-fitting instance types from usage?",
+       "right": "AWS Compute Optimizer",
+       "wrong": [
+        "CloudTrail",
+        "Route 53",
+        "IAM Access Analyzer"
+       ],
+       "why": "It analyses utilisation metrics."
+      }
+     ],
+     "lang": "bash"
+    }
+   ]
+  }
+ ]
+}

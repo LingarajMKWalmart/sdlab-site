@@ -1,0 +1,672 @@
+{
+ "format": 1,
+ "version": 1,
+ "chapters": [
+  {
+   "id": "obs-basics",
+   "level": "BEGINNER",
+   "title": "The three signals",
+   "emoji": "🔭",
+   "blurb": "Logs, metrics and traces, and what each is for.",
+   "topics": [
+    {
+     "id": "obs-what",
+     "title": "Monitoring vs observability",
+     "simple": "Monitoring is the car's warning lights for problems the designers expected. Observability is being able to plug in a diagnostic tool and work out a problem nobody predicted, from what the car already records.",
+     "pro": "Monitoring tracks known failure modes with dashboards and alerts. Observability is the ability to explain any system state, including new, unexpected ones, from its telemetry: logs (events), metrics (numbers over time), traces (request journeys), and increasingly profiles. Good observability lets you ask new questions without shipping new code.",
+     "inside": [
+      "Metrics are cheap to store and great for trends and alerts but lose detail; logs and traces keep detail but cost more.",
+      "High-cardinality context (user id, order id, region, version) is what lets you slice data to find why only some requests fail.",
+      "Correlation is the key: a trace id in every log line and exemplars on metrics connect the signals.",
+      "Instrument at the boundaries first: incoming requests, outgoing calls, queues and databases.",
+      "Telemetry is a product: name things consistently, document dashboards and delete noise."
+     ],
+     "code": "Signal    Best for                                 Example question\n──────────────────────────────────────────────────────────────────────────\nMetrics   trends, alerting, capacity               Is the p99 latency of /checkout rising?\nLogs      detailed events, errors, audit           What exact error did order ord_1001 hit?\nTraces    where time goes across services          Which service made this request slow?\nProfiles  which code burns CPU or memory           Which method allocates the most?",
+     "pitfalls": [
+      "Dashboards with hundreds of graphs nobody reads.",
+      "Logs with no request or trace ids.",
+      "Only discovering what telemetry is missing during an incident."
+     ],
+     "quiz": [
+      {
+       "q": "Which signal best shows where time is spent across services for one request?",
+       "right": "A trace",
+       "wrong": [
+        "A metric counter",
+        "A log line",
+        "A CPU graph"
+       ],
+       "why": "Spans show each hop's duration."
+      },
+      {
+       "q": "What does observability add beyond monitoring?",
+       "right": "Answering new, unexpected questions from existing telemetry",
+       "wrong": [
+        "More alerts",
+        "Prettier dashboards",
+        "Fewer logs"
+       ],
+       "why": "Monitoring covers known failure modes."
+      }
+     ],
+     "lang": "text"
+    },
+    {
+     "id": "obs-logs",
+     "title": "Structured logging",
+     "simple": "A ship's log written as a form with fixed boxes (time, position, event) instead of free-form diary entries. Anyone can later search 'all events at this position' in seconds.",
+     "pro": "Log events as structured JSON with consistent fields: timestamp, level, service, environment, version, trace and span ids, message and context (order id, user id hash). Use levels deliberately, avoid logging in hot loops, and ship logs to a central store (Loki, Elasticsearch/OpenSearch, CloudWatch) with retention per need.",
+     "inside": [
+      "Structured logs can be filtered and aggregated (count errors by endpoint) instead of grepped.",
+      "ERROR means someone should look; WARN means unusual but handled; INFO records business events; DEBUG is for investigations (enable dynamically).",
+      "Log once at the boundary where you handle an exception, with the stack trace, instead of at every layer.",
+      "Sampling or rate-limiting noisy logs protects the pipeline during incidents, when log volume spikes.",
+      "Spring Boot 3.4+ supports structured logging out of the box (ECS, Logstash and GELF formats)."
+     ],
+     "code": "# application.yml (Spring Boot 3.4+)\nlogging:\n  structured:\n    format:\n      console: ecs\n  level:\n    root: INFO\n    com.shop.payments: DEBUG        # temporarily, via /actuator/loggers in production\n\n# one event, as stored\n{\"@timestamp\":\"2026-12-23T11:58:02.114Z\",\"log.level\":\"ERROR\",\"service.name\":\"payments\",\n \"service.version\":\"1.4.1\",\"trace.id\":\"4bf92f3577b34da6\",\"message\":\"charge declined\",\n \"order.id\":\"ord_1001\",\"gateway.code\":\"insufficient_funds\"}",
+     "pitfalls": [
+      "Free-text logs that can only be grepped.",
+      "Logging the same exception at five layers.",
+      "DEBUG logging permanently on in production."
+     ],
+     "quiz": [
+      {
+       "q": "Why prefer structured (JSON) logs?",
+       "right": "Fields can be filtered and aggregated reliably",
+       "wrong": [
+        "They're smaller",
+        "They're encrypted",
+        "They need no storage"
+       ],
+       "why": "You query them like data."
+      },
+      {
+       "q": "Where should an exception be logged with its stack trace?",
+       "right": "Once, where it's handled",
+       "wrong": [
+        "At every layer it passes through",
+        "Never",
+        "Only in tests"
+       ],
+       "why": "Duplicates add noise and cost."
+      }
+     ],
+     "lang": "yaml"
+    },
+    {
+     "id": "obs-metrics",
+     "title": "Metrics: counters, gauges and histograms",
+     "simple": "A car's odometer (only goes up: a counter), fuel gauge (goes up and down: a gauge), and a record of how long each journey took sorted into time buckets (a histogram).",
+     "pro": "Metrics are numeric time series with labels. Counters only increase (requests, errors); gauges go up and down (queue depth, memory); histograms bucket observations (latency) so you can compute percentiles across instances. Micrometer instruments JVM apps and exports to Prometheus, which scrapes and stores them; PromQL queries them.",
+     "inside": [
+      "Rates come from counters: rate(http_server_requests_seconds_count[5m]) is requests per second.",
+      "Percentiles can't be averaged across instances; histogram buckets can be summed, then histogram_quantile computes the percentile.",
+      "Every unique label combination is a separate time series; unbounded labels (user id, URL with ids) explode cardinality and cost.",
+      "RED for services (Rate, Errors, Duration), USE for resources (Utilisation, Saturation, Errors), and the four golden signals (latency, traffic, errors, saturation).",
+      "Business metrics (orders per minute, payment success rate) often detect incidents before technical ones."
+     ],
+     "code": "// Micrometer\nCounter orders = Counter.builder(\"shop.orders.placed\").tag(\"channel\", \"app\").register(registry);\nTimer charge = Timer.builder(\"shop.payment.charge\").publishPercentileHistogram().register(registry);\norders.increment();\ncharge.record(() -> gateway.charge(order));\n\n# PromQL\nsum(rate(http_server_requests_seconds_count{uri=\"/checkout\",status=~\"5..\"}[5m]))\n  / sum(rate(http_server_requests_seconds_count{uri=\"/checkout\"}[5m]))          # error ratio\nhistogram_quantile(0.99, sum by (le) (rate(http_server_requests_seconds_bucket{uri=\"/checkout\"}[5m])))   # p99",
+     "pitfalls": [
+      "Averaging percentiles from several instances.",
+      "User ids or raw paths as label values.",
+      "Only technical metrics, no business ones."
+     ],
+     "quiz": [
+      {
+       "q": "Which metric type fits 'current number of messages in a queue'?",
+       "right": "Gauge",
+       "wrong": [
+        "Counter",
+        "Histogram",
+        "Summary only"
+       ],
+       "why": "It goes up and down."
+      },
+      {
+       "q": "Why use histograms for latency across instances?",
+       "right": "Buckets can be aggregated, then percentiles computed",
+       "wrong": [
+        "They're smaller than counters",
+        "Percentiles can be averaged",
+        "They store every request"
+       ],
+       "why": "Averaging p99s is mathematically wrong."
+      }
+     ],
+     "lang": "java"
+    },
+    {
+     "id": "obs-traces",
+     "title": "Distributed tracing",
+     "simple": "Following one parcel's tracking history through every depot: arrival and departure times at each stop, so you see exactly where it sat for two days.",
+     "pro": "A trace represents one request's journey as a tree of spans (one per operation: HTTP handler, outgoing call, DB query), each with timing, attributes and status. Context (trace id, span id) propagates via headers (W3C traceparent) and message headers. Backends (Jaeger, Tempo, Zipkin, X-Ray, vendor APMs) store and visualise them.",
+     "inside": [
+      "Auto-instrumentation (OpenTelemetry Java agent, Micrometer Tracing in Spring Boot) creates spans for common libraries without code changes.",
+      "Add manual spans and attributes for important business steps (pricing, fraud check).",
+      "Async boundaries (Kafka, @Async, CompletableFuture) need context propagation or traces break into pieces.",
+      "Sampling controls cost: keep a percentage, but always keep errors and slow requests (tail sampling in the Collector).",
+      "Span links connect related traces, e.g. a batch job processing messages from many producers."
+     ],
+     "code": "// Spring Boot: Micrometer Tracing + OpenTelemetry exporter (dependencies), then config:\nmanagement:\n  tracing:\n    sampling.probability: 0.1\n  otlp:\n    tracing.endpoint: http://otel-collector:4318/v1/traces\n\n// manual span with the OpenTelemetry API\nSpan span = tracer.spanBuilder(\"fraud.check\").setAttribute(\"order.id\", orderId).startSpan();\ntry (Scope s = span.makeCurrent()) {\n    return fraud.score(order);\n} catch (Exception e) {\n    span.recordException(e); span.setStatus(StatusCode.ERROR); throw e;\n} finally { span.end(); }",
+     "pitfalls": [
+      "Traces that stop at message queues.",
+      "100% sampling in high-traffic production without a budget.",
+      "Spans with no useful attributes."
+     ],
+     "quiz": [
+      {
+       "q": "What carries trace context between services over HTTP?",
+       "right": "Headers such as W3C traceparent",
+       "wrong": [
+        "Cookies only",
+        "The request body",
+        "Shared memory"
+       ],
+       "why": "Each service continues the same trace."
+      },
+      {
+       "q": "What does tail sampling allow?",
+       "right": "Deciding after a trace completes, e.g. keeping all errors and slow traces",
+       "wrong": [
+        "Sampling before the request starts",
+        "Dropping all errors",
+        "Storing only logs"
+       ],
+       "why": "The Collector sees the whole trace first."
+      }
+     ],
+     "lang": "java"
+    }
+   ]
+  },
+  {
+   "id": "obs-otel",
+   "level": "INTERMEDIATE",
+   "title": "OpenTelemetry and pipelines",
+   "emoji": "🧪",
+   "blurb": "OTel, the Collector, dashboards and cost control.",
+   "topics": [
+    {
+     "id": "obs-otel",
+     "title": "OpenTelemetry: one standard for telemetry",
+     "simple": "Agreeing on one plug shape for every appliance in the house. Any device works in any socket, and you can change electricity suppliers without rewiring.",
+     "pro": "OpenTelemetry (OTel, a CNCF project) defines vendor-neutral APIs, SDKs, semantic conventions and the OTLP protocol for traces, metrics and logs. Instrument once with OTel, send data to the OpenTelemetry Collector, and route it to any backend (Prometheus, Tempo, Loki, Jaeger, Elastic, Datadog, New Relic, X-Ray).",
+     "inside": [
+      "The Java agent (-javaagent:opentelemetry-javaagent.jar) auto-instruments hundreds of libraries; Spring Boot can also use Micrometer with an OTel bridge or the OTel Spring Boot starter.",
+      "Semantic conventions standardise attribute names (http.request.method, db.system, service.name), so dashboards work across services and languages.",
+      "Resource attributes (service.name, service.version, deployment.environment) identify where telemetry came from.",
+      "OTLP over gRPC (4317) or HTTP (4318) is the standard wire protocol.",
+      "Vendor independence means you can change backends by reconfiguring the Collector, not re-instrumenting code."
+     ],
+     "code": "# run with the OpenTelemetry Java agent: no code changes\nJAVA_TOOL_OPTIONS=\"-javaagent:/otel/opentelemetry-javaagent.jar\"\nOTEL_SERVICE_NAME=payments\nOTEL_RESOURCE_ATTRIBUTES=deployment.environment=prod,service.version=1.4.1\nOTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4318\nOTEL_TRACES_SAMPLER=parentbased_traceidratio\nOTEL_TRACES_SAMPLER_ARG=0.1",
+     "pitfalls": [
+      "Vendor-specific instrumentation everywhere.",
+      "Inconsistent service names across signals.",
+      "Ignoring semantic conventions."
+     ],
+     "quiz": [
+      {
+       "q": "Main benefit of OpenTelemetry?",
+       "right": "Instrument once and send telemetry to any backend",
+       "wrong": [
+        "It's a database",
+        "It replaces logging frameworks entirely",
+        "It's only for Java"
+       ],
+       "why": "Vendor-neutral standard."
+      },
+      {
+       "q": "What does OTLP stand for?",
+       "right": "OpenTelemetry Protocol",
+       "wrong": [
+        "Open Trace Log Pipeline",
+        "Observability Transfer Layer",
+        "OTel Logging Plugin"
+       ],
+       "why": "The standard wire format."
+      }
+     ],
+     "lang": "bash"
+    },
+    {
+     "id": "obs-collector",
+     "title": "The OpenTelemetry Collector and telemetry pipelines",
+     "simple": "A post-sorting centre: letters (telemetry) from every street arrive, get stamped, bundled, have sensitive bits blacked out, and are dispatched to the right cities, so senders never need to know each destination.",
+     "pro": "The OTel Collector receives telemetry (OTLP, Prometheus, Jaeger, logs), processes it (batching, memory limiting, attribute redaction, tail sampling, enrichment with Kubernetes metadata) and exports it to one or more backends. It runs as an agent per node and/or a gateway deployment.",
+     "inside": [
+      "Pipelines are declared per signal: receivers → processors → exporters.",
+      "memory_limiter and batch processors protect the Collector and the backend under load.",
+      "The k8sattributes processor adds pod, namespace and deployment names to every span and log.",
+      "Redaction processors remove PII and secrets before data leaves your network.",
+      "Tail sampling needs all spans of a trace on one Collector instance (load-balance by trace id)."
+     ],
+     "code": "receivers:\n  otlp:\n    protocols: { grpc: {}, http: {} }\nprocessors:\n  memory_limiter: { check_interval: 1s, limit_percentage: 80 }\n  k8sattributes: {}\n  attributes/redact:\n    actions: [ { key: user.email, action: delete } ]\n  tail_sampling:\n    policies:\n      - { name: errors, type: status_code, status_code: { status_codes: [ERROR] } }\n      - { name: slow, type: latency, latency: { threshold_ms: 1000 } }\n      - { name: some, type: probabilistic, probabilistic: { sampling_percentage: 5 } }\n  batch: {}\nexporters:\n  otlp/tempo: { endpoint: tempo:4317, tls: { insecure: true } }\nservice:\n  pipelines:\n    traces: { receivers: [otlp], processors: [memory_limiter, k8sattributes, attributes/redact, tail_sampling, batch], exporters: [otlp/tempo] }",
+     "pitfalls": [
+      "Apps exporting directly to vendor backends with hard-coded endpoints.",
+      "No memory limiter on the Collector.",
+      "PII flowing unredacted to third-party SaaS."
+     ],
+     "quiz": [
+      {
+       "q": "What's the processing order in a Collector pipeline?",
+       "right": "Receivers → processors → exporters",
+       "wrong": [
+        "Exporters → receivers",
+        "Processors only",
+        "Backends → apps"
+       ],
+       "why": "Data flows through configured stages."
+      },
+      {
+       "q": "Why use the Collector rather than exporting directly from apps?",
+       "right": "Central batching, filtering, redaction and routing without changing apps",
+       "wrong": [
+        "Apps can't export",
+        "It's required by Java",
+        "It stores data permanently"
+       ],
+       "why": "Backends can change without redeploying services."
+      }
+     ],
+     "lang": "yaml"
+    },
+    {
+     "id": "obs-dashboards",
+     "title": "Dashboards that help during incidents",
+     "simple": "A car dashboard shows speed, fuel and warning lights, not the temperature of every bolt. The right few gauges, in the right place, let you react in a second.",
+     "pro": "Good dashboards answer specific questions for specific audiences: a service overview (RED metrics, saturation, dependencies, recent deploys), drill-downs per endpoint or dependency, and business dashboards. Use consistent layouts, show percentiles not just averages, annotate deploys and incidents, and link to logs and traces.",
+     "inside": [
+      "Put the user-facing signals first: request rate, error ratio, p50/p95/p99 latency.",
+      "Averages hide tail latency; a p99 of 3 s can hide behind a 120 ms average.",
+      "Deploy annotations make 'what changed?' obvious at a glance.",
+      "Dashboards as code (Grafana JSON/Jsonnet, Terraform providers) keep them versioned and reviewable.",
+      "Every graph should have a clear title, units and a reason to exist; delete the rest."
+     ],
+     "code": "Service overview: payments (top to bottom)\n──────────────────────────────────────────\n1. Requests/s, error ratio, p50/p95/p99 latency       (RED)\n2. SLO: 30-day success rate and error budget left\n3. Dependencies: gateway latency and errors, DB pool usage, Kafka consumer lag\n4. Saturation: CPU throttling, heap after GC, thread pool queue\n5. Deploys and incidents as annotations\nLinks: logs (Loki) filtered by service, traces (Tempo) for slow requests",
+     "pitfalls": [
+      "Only average latency.",
+      "Dashboards nobody owns or understands.",
+      "No link from a graph to the relevant logs and traces."
+     ],
+     "quiz": [
+      {
+       "q": "Why show p99 latency, not just the average?",
+       "right": "Averages hide the slow requests users notice",
+       "wrong": [
+        "p99 is cheaper",
+        "Averages are wrong",
+        "Dashboards require it"
+       ],
+       "why": "Tail latency matters at scale."
+      },
+      {
+       "q": "What do deploy annotations help with?",
+       "right": "Seeing immediately whether a change lines up with a problem",
+       "wrong": [
+        "Faster deploys",
+        "Lower costs",
+        "Better logs"
+       ],
+       "why": "Most incidents follow changes."
+      }
+     ],
+     "lang": "text"
+    },
+    {
+     "id": "obs-cost",
+     "title": "Telemetry cost and cardinality",
+     "simple": "Keeping every receipt forever in a shoebox seems free until the house fills with shoeboxes. You keep the receipts you need, summarise the rest, and throw away duplicates.",
+     "pro": "Telemetry volume grows with traffic and services and can rival compute costs. Control it with metric cardinality limits, log levels and sampling, trace sampling, retention tiers (hot short-term, cheaper long-term), dropping unused metrics, and aggregating at the Collector.",
+     "inside": [
+      "Cardinality = number of unique time series; one label with 100,000 values multiplies every metric by 100,000.",
+      "Prefer exemplars and traces for per-request detail; keep metric labels bounded (status class, route template, region).",
+      "Log sampling for repetitive success messages; keep all errors.",
+      "Recording rules pre-aggregate expensive PromQL queries; downsampling keeps long-term trends cheaply.",
+      "Review the top metric and log producers monthly; unused telemetry is pure cost."
+     ],
+     "code": "# Prometheus: find the highest-cardinality metrics\ntopk(10, count by (__name__)({__name__=~\".+\"}))\n\n# Micrometer: use the route template, not the raw path\n#   uri=\"/orders/{id}\"   good   (bounded)\n#   uri=\"/orders/ord_1001\" bad  (one series per order)\n\n# Collector: drop noisy health-check spans\nprocessors:\n  filter/healthchecks:\n    traces:\n      span:\n        - 'attributes[\"url.path\"] == \"/actuator/health\"'",
+     "pitfalls": [
+      "Unbounded label values.",
+      "Keeping all debug logs forever.",
+      "Tracing health checks at 100%."
+     ],
+     "quiz": [
+      {
+       "q": "What causes a cardinality explosion?",
+       "right": "Labels with many unique values like user or order ids",
+       "wrong": [
+        "Too many dashboards",
+        "Long metric names",
+        "Using histograms"
+       ],
+       "why": "Each value creates new time series."
+      },
+      {
+       "q": "Where should per-request detail usually live?",
+       "right": "Traces and logs, not metric labels",
+       "wrong": [
+        "Metric labels",
+        "Dashboard titles",
+        "Alert names"
+       ],
+       "why": "Metrics stay aggregated and cheap."
+      }
+     ],
+     "lang": "yaml"
+    }
+   ]
+  },
+  {
+   "id": "obs-sre",
+   "level": "ADVANCED",
+   "title": "SLOs and alerting",
+   "emoji": "🎯",
+   "blurb": "SLIs, SLOs, error budgets and alerts that matter.",
+   "topics": [
+    {
+     "id": "obs-slo",
+     "title": "SLIs, SLOs and error budgets",
+     "simple": "A bus company promising '99 of every 100 buses arrive within 5 minutes of schedule'. That promise lets them plan: if few buses have been late this month, they can afford to try a new route; if many have, they stop experimenting and fix reliability.",
+     "pro": "An SLI (service level indicator) measures user-visible behaviour, e.g. the fraction of checkout requests that succeed within 500 ms. An SLO (objective) sets a target over a window, e.g. 99.9% over 30 days. The error budget is what's left (0.1% ≈ 43 minutes a month); spending it guides release pace versus reliability work. SLAs are contractual promises with penalties, set looser than SLOs.",
+     "inside": [
+      "Good SLIs are ratios of good events to valid events, measured as close to users as possible (load balancer, client).",
+      "100% is the wrong target: it's impossible and freezes change; pick what users actually need.",
+      "Error budget policy: when the budget is exhausted, prioritise reliability work and slow risky releases.",
+      "Each extra nine costs roughly ten times more effort: 99.9% allows 43.8 min/month, 99.99% only 4.4 min.",
+      "SLOs per user journey (search, checkout, login) beat one SLO for the whole system."
+     ],
+     "code": "SLI   = good checkout requests / valid checkout requests\n        good = status < 500 AND latency < 500 ms\nSLO   = 99.9% over 30 days\nBudget= 0.1% of requests  (~43 minutes of full outage per month)\n\n# PromQL: 30-day SLI\nsum(rate(http_server_requests_seconds_bucket{uri=\"/checkout\",le=\"0.5\",status!~\"5..\"}[30d]))\n  / sum(rate(http_server_requests_seconds_count{uri=\"/checkout\"}[30d]))",
+     "pitfalls": [
+      "Targeting 100%.",
+      "SLIs measured deep inside the system instead of at the user's edge.",
+      "SLOs with no policy for what happens when the budget runs out."
+     ],
+     "quiz": [
+      {
+       "q": "How much downtime does a 99.9% monthly SLO allow?",
+       "right": "About 43 minutes",
+       "wrong": [
+        "About 4 minutes",
+        "About 7 hours",
+        "About 1 second"
+       ],
+       "why": "0.1% of ~43,800 minutes."
+      },
+      {
+       "q": "What should happen when the error budget is exhausted?",
+       "right": "Prioritise reliability work and slow risky changes",
+       "wrong": [
+        "Raise the SLO to 100%",
+        "Ignore it",
+        "Delete the SLO"
+       ],
+       "why": "The budget balances speed and stability."
+      }
+     ],
+     "lang": "text"
+    },
+    {
+     "id": "obs-alerting",
+     "title": "Alerting on symptoms with burn rates",
+     "simple": "A smoke alarm should go off for real smoke, not for toast. And if the fire is small but steady, you want to know today; if it's raging, you want to know this minute.",
+     "pro": "Page humans only for urgent, user-impacting, actionable problems; send everything else to tickets or dashboards. Alert on SLO burn rate: how fast the error budget is being consumed. Multi-window, multi-burn-rate alerts catch fast, severe incidents quickly and slow leaks reliably, with few false alarms.",
+     "inside": [
+      "Burn rate 1 spends exactly the budget over the window; burn rate 14.4 for 1 hour spends 2% of a 30-day budget.",
+      "Common pair (from Google's SRE workbook): page at 14.4× over 1 h (confirmed over 5 min) and at 6× over 6 h; ticket at 1× over 3 days.",
+      "Every page needs a runbook link: what it means, how to check, how to mitigate.",
+      "Cause-based alerts (CPU high, pod restarted) are often noise; keep them for dashboards unless they predict user impact.",
+      "Track alert quality: pages per week, false-positive rate, and how often pages were actionable."
+     ],
+     "code": "groups:\n- name: checkout-slo\n  rules:\n  - alert: CheckoutErrorBudgetFastBurn\n    expr: |\n      (1 - checkout:sli:ratio_rate1h) > (14.4 * 0.001)\n      and\n      (1 - checkout:sli:ratio_rate5m) > (14.4 * 0.001)\n    labels: { severity: page }\n    annotations:\n      summary: \"Checkout is burning its error budget 14x too fast\"\n      runbook_url: https://runbooks.acme.internal/checkout-slo",
+     "pitfalls": [
+      "Paging on CPU or single pod restarts.",
+      "Alerts without runbooks.",
+      "Hundreds of alerts per week that people ignore."
+     ],
+     "quiz": [
+      {
+       "q": "What does a burn rate of 14.4 over one hour mean for a 30-day SLO?",
+       "right": "2% of the monthly budget is spent in that hour",
+       "wrong": [
+        "The service is down for 14 hours",
+        "The SLO is 14.4%",
+        "Nothing important"
+       ],
+       "why": "Fast burns need a page."
+      },
+      {
+       "q": "Which alert is most worth paging someone for?",
+       "right": "Users are failing at checkout and the budget is burning fast",
+       "wrong": [
+        "A pod restarted once",
+        "CPU at 70%",
+        "Disk at 40%"
+       ],
+       "why": "Page on user-impacting symptoms."
+      }
+     ],
+     "lang": "yaml"
+    },
+    {
+     "id": "obs-oncall",
+     "title": "On-call, incidents and postmortems",
+     "simple": "A hospital's emergency rota: one doctor is on call with a pager, there's a clear process when the pager goes off, and after every serious case the team meets to improve the process, not to blame the doctor.",
+     "pro": "Healthy on-call has sustainable rotations, clear escalation, runbooks, and compensation. Incidents need roles (incident commander, communications lead, operators), a dedicated channel, status updates and a timeline. Afterwards, blameless postmortems describe impact, timeline, contributing factors and concrete action items with owners.",
+     "inside": [
+      "Mitigate first, investigate later: roll back, fail over or disable a feature before finding the root cause.",
+      "The incident commander coordinates and decides; they shouldn't also be debugging.",
+      "Status pages and regular updates (even 'no news') build trust with users and stakeholders.",
+      "'Root cause' is usually several contributing factors; ask 'how did our system allow this?' rather than 'who did it?'.",
+      "Track action items to completion; repeated incidents with the same causes mean postmortems aren't working."
+     ],
+     "code": "Postmortem: checkout errors, 2026-12-21 (SEV2)\n──────────────────────────────────────────────\nImpact      18% of checkouts failed for 34 minutes (~1,900 orders)\nDetection   SLO fast-burn page at 19:42, 6 minutes after the deploy\nTimeline    19:36 deploy 1.4.1 → 19:42 page → 19:51 rollback → 20:10 recovered\nContributing factors\n  - new payment client had a 30 s default timeout\n  - canary analysis only checked error rate, not latency\nActions\n  - [payments] set explicit 2 s timeouts (owner: Ravi, due 12-28)\n  - [platform] add p99 latency to canary analysis (owner: Asha, due 01-05)",
+     "pitfalls": [
+      "Debugging for an hour before trying a rollback.",
+      "Blameful postmortems that make people hide mistakes.",
+      "Action items without owners or dates."
+     ],
+     "quiz": [
+      {
+       "q": "What's usually the first goal during an incident?",
+       "right": "Mitigate user impact (roll back, fail over, disable)",
+       "wrong": [
+        "Find the root cause",
+        "Write the postmortem",
+        "Assign blame"
+       ],
+       "why": "Restore service first."
+      },
+      {
+       "q": "Why are postmortems blameless?",
+       "right": "So people share what really happened and the system gets fixed",
+       "wrong": [
+        "To avoid writing them",
+        "Because nobody is ever wrong",
+        "It's a legal requirement"
+       ],
+       "why": "Honest information leads to real fixes."
+      }
+     ],
+     "lang": "text"
+    },
+    {
+     "id": "obs-synthetic",
+     "title": "Synthetic monitoring and real-user monitoring",
+     "simple": "A mystery shopper who visits every branch every five minutes and reports problems before real customers complain (synthetic), plus feedback cards from actual customers about how their visit felt (real-user monitoring).",
+     "pro": "Synthetic monitoring runs scripted checks (HTTP probes, multi-step journeys, browser scripts) from several regions on a schedule, catching outages even when traffic is low. Real-user monitoring (RUM) measures what real users experience in browsers and apps: page load, Core Web Vitals, errors and slow API calls, segmented by device, network and country.",
+     "inside": [
+      "Synthetic checks detect outages at 3 AM when no users are around to generate errors.",
+      "Run probes from outside your cloud and from several regions, or a regional network issue goes unnoticed.",
+      "Multi-step journeys (log in, search, add to cart) catch broken flows that simple health endpoints miss.",
+      "RUM reveals problems synthetic checks can't: slow devices, poor mobile networks, specific browsers or regions.",
+      "Mobile apps report crashes, ANRs (app not responding) and network timings through SDKs like Firebase Crashlytics and Performance Monitoring."
+     ],
+     "code": "# Prometheus blackbox exporter: probe checkout health from outside every 30 s\nmodules:\n  http_2xx_json:\n    prober: http\n    timeout: 5s\n    http:\n      valid_status_codes: [200]\n      fail_if_body_not_matches_regexp: [ '\"status\":\"UP\"' ]\n\n# alert when the probe fails from 2+ regions for 3 minutes\n# min by (instance) (probe_success{job=\"blackbox\",target=\"https://shop.example.com/actuator/health\"}) == 0",
+     "pitfalls": [
+      "Probing only from inside the same cluster.",
+      "Health endpoints that return UP while checkout is broken.",
+      "No visibility into what real mobile users experience."
+     ],
+     "quiz": [
+      {
+       "q": "When is synthetic monitoring especially valuable?",
+       "right": "When there's little real traffic, e.g. at night",
+       "wrong": [
+        "Only during peak sales",
+        "Never in production",
+        "Only for databases"
+       ],
+       "why": "It detects outages without waiting for users."
+      },
+      {
+       "q": "What does RUM show that synthetic checks can't?",
+       "right": "Real users' experience across devices, networks and regions",
+       "wrong": [
+        "Server CPU usage",
+        "Database schemas",
+        "Git history"
+       ],
+       "why": "It measures actual sessions."
+      }
+     ],
+     "lang": "yaml"
+    }
+   ]
+  },
+  {
+   "id": "obs-expert",
+   "level": "EXPERT",
+   "title": "Reliability engineering",
+   "emoji": "🧯",
+   "blurb": "Profiling in production, chaos engineering and capacity planning.",
+   "topics": [
+    {
+     "id": "obs-profiling",
+     "title": "Continuous profiling",
+     "simple": "Instead of guessing which machine on the factory floor uses the most electricity, you fit meters to every machine all the time and look at the readings whenever the bill jumps.",
+     "pro": "Continuous profiling samples stack traces from production processes all the time at low overhead, so you can see which functions consume CPU, allocate memory or wait on locks, over time and across versions. Tools: Pyroscope (Grafana), Parca, Datadog/Elastic profilers, JFR-based collectors; OpenTelemetry is adding a profiles signal.",
+     "inside": [
+      "Flame graphs aggregate samples: width = time spent; compare two time ranges or versions with a diff view.",
+      "JVM profilers use JFR or async-profiler; eBPF profilers sample any process without agents.",
+      "Linking profiles to traces (span profiles) shows the code behind one slow span.",
+      "Overhead is typically around 1–2% CPU, making always-on profiling practical.",
+      "Common wins: excessive JSON serialisation, regex compilation in loops, logging overhead, inefficient collections."
+     ],
+     "code": "# Pyroscope Java agent alongside the app\nJAVA_TOOL_OPTIONS=\"-javaagent:/pyroscope/pyroscope.jar\"\nPYROSCOPE_APPLICATION_NAME=payments\nPYROSCOPE_SERVER_ADDRESS=http://pyroscope:4040\nPYROSCOPE_PROFILER_EVENT=itimer\nPYROSCOPE_LABELS=env=prod,version=1.4.1\n\n# then: compare CPU flame graphs for version 1.4.0 vs 1.4.1 after a latency regression",
+     "pitfalls": [
+      "Profiling only on laptops with fake data.",
+      "Optimising code no profile showed as hot.",
+      "Not comparing before/after versions."
+     ],
+     "quiz": [
+      {
+       "q": "What does continuous profiling add over occasional profiling?",
+       "right": "Always-on data, so you can compare any time range or version",
+       "wrong": [
+        "More logs",
+        "Faster code automatically",
+        "Tracing across services"
+       ],
+       "why": "Regressions can be investigated after the fact."
+      },
+      {
+       "q": "In a flame graph, what does width represent?",
+       "right": "Share of sampled time",
+       "wrong": [
+        "Stack depth",
+        "Memory address",
+        "Thread count"
+       ],
+       "why": "Wide frames are where time goes."
+      }
+     ],
+     "lang": "bash"
+    },
+    {
+     "id": "obs-chaos",
+     "title": "Chaos engineering and game days",
+     "simple": "A fire drill with real smoke machines: you deliberately create a small, controlled emergency to check the alarms ring, the doors open and people know where to go, before a real fire tests it for you.",
+     "pro": "Chaos engineering runs controlled experiments that inject failures (killed pods, network latency, dependency outages, AZ loss) to verify resilience assumptions. Start with a hypothesis about steady state, limit the blast radius, have a stop button, and run in staging before production. Game days rehearse incident response with the whole team.",
+     "inside": [
+      "Steady-state hypothesis example: 'if one payment-service pod dies, checkout success stays above 99.5%'.",
+      "Tools: Chaos Mesh and LitmusChaos (Kubernetes), AWS Fault Injection Service, Gremlin, Toxiproxy for network faults in tests.",
+      "Abort conditions tied to SLO metrics stop the experiment automatically if users are affected.",
+      "Findings are usually mundane and valuable: missing timeouts, retries without back-off, alerts that never fired, runbooks that were wrong.",
+      "Start small (one pod, one dependency) and automate experiments that pass into regular schedules."
+     ],
+     "code": "# Chaos Mesh: add 300 ms latency to calls from checkout to payments for 5 minutes\napiVersion: chaos-mesh.org/v1alpha1\nkind: NetworkChaos\nmetadata: { name: payments-latency, namespace: shop }\nspec:\n  action: delay\n  mode: all\n  selector: { labelSelectors: { app: checkout } }\n  direction: to\n  target: { selector: { labelSelectors: { app: payments } }, mode: all }\n  delay: { latency: \"300ms\", jitter: \"50ms\" }\n  duration: \"5m\"\n# hypothesis: checkout p99 stays < 1.2 s and success > 99.5% (timeouts + fallbacks work)",
+     "pitfalls": [
+      "Chaos in production without abort conditions.",
+      "Experiments with no hypothesis.",
+      "Never fixing what experiments reveal."
+     ],
+     "quiz": [
+      {
+       "q": "What should every chaos experiment start with?",
+       "right": "A steady-state hypothesis",
+       "wrong": [
+        "Turning off monitoring",
+        "A full production outage",
+        "A new feature"
+       ],
+       "why": "You test a specific expectation."
+      },
+      {
+       "q": "What limits the risk of a chaos experiment?",
+       "right": "A small blast radius and automatic abort conditions",
+       "wrong": [
+        "Running it at peak traffic",
+        "Skipping staging",
+        "Disabling alerts"
+       ],
+       "why": "Stop as soon as users are affected."
+      }
+     ],
+     "lang": "yaml"
+    },
+    {
+     "id": "obs-capacity",
+     "title": "Capacity planning and load testing",
+     "simple": "Planning a wedding venue: estimate the guests, check how many the hall, kitchen and car park can each handle, and rehearse the dinner rush before the day, so the smallest bottleneck doesn't ruin the evening.",
+     "pro": "Capacity planning forecasts demand (growth, seasonal peaks like festival sales) and ensures each component can handle it with headroom. Load testing (k6, Gatling, JMeter) measures throughput and latency under realistic traffic, finds the first bottleneck and verifies autoscaling. Combine with production metrics and Little's law.",
+     "inside": [
+      "Test realistic scenarios: user journeys with think time and data variety, not one endpoint hammered with identical requests.",
+      "Ramp up until SLOs break to find the knee of the latency curve; run soak tests for hours to catch leaks.",
+      "The first bottleneck is often not the app: database connections, a third-party rate limit, NAT, or a single hot partition.",
+      "Keep headroom (e.g. 30–50% at peak) for failures, deploys and unexpected spikes.",
+      "Re-test after major changes; capacity is a property of the current architecture, not a one-time number."
+     ],
+     "code": "// k6: ramp to 500 virtual users following the checkout journey\nimport http from 'k6/http';\nimport { check, sleep } from 'k6';\nexport const options = {\n  stages: [ { duration: '5m', target: 100 }, { duration: '10m', target: 500 }, { duration: '5m', target: 0 } ],\n  thresholds: { http_req_failed: ['rate<0.01'], http_req_duration: ['p(99)<800'] },\n};\nexport default function () {\n  check(http.get('https://staging.shop.example.com/api/products?limit=20'), { ok: r => r.status === 200 });\n  sleep(1);\n  check(http.post('https://staging.shop.example.com/api/cart', JSON.stringify({ sku: 'pen-blue', qty: 1 }),\n    { headers: { 'Content-Type': 'application/json' } }), { added: r => r.status === 201 });\n  sleep(2);\n}",
+     "pitfalls": [
+      "Load testing one endpoint with identical requests.",
+      "No headroom for failures and spikes.",
+      "Testing only after the big sale has started."
+     ],
+     "quiz": [
+      {
+       "q": "What's the purpose of a soak test?",
+       "right": "Running load for hours to find leaks and slow degradation",
+       "wrong": [
+        "Testing for seconds",
+        "Testing security",
+        "Testing the UI only"
+       ],
+       "why": "Some problems only appear over time."
+      },
+      {
+       "q": "Why keep capacity headroom at peak?",
+       "right": "To absorb failures, deploys and unexpected spikes",
+       "wrong": [
+        "To waste money",
+        "Because load tests require it",
+        "To slow autoscaling"
+       ],
+       "why": "Running at 100% leaves no margin."
+      }
+     ],
+     "lang": "kotlin"
+    }
+   ]
+  }
+ ]
+}

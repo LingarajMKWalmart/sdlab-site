@@ -1,0 +1,841 @@
+{
+ "format": 1,
+ "version": 1,
+ "chapters": [
+  {
+   "id": "git-everyday",
+   "level": "BEGINNER",
+   "title": "Everyday Git",
+   "emoji": "🌿",
+   "blurb": "Commits, branches, merges and remotes.",
+   "topics": [
+    {
+     "id": "git-what",
+     "title": "What Git is: snapshots, not diffs",
+     "simple": "A photo album of your project. Every commit is a full photo of every file at that moment, with a note saying what changed and which photo came before. Git is clever about not storing the same file twice.",
+     "pro": "Git is a distributed version control system: every clone has the full history. Each commit records a snapshot of the whole tree, its parent commit(s), the author and a message, identified by a hash of its content. Branches are movable labels pointing at commits.",
+     "inside": [
+      "Unchanged files aren't copied: a snapshot points to the same stored file (blob) as before, so snapshots are cheap.",
+      "Because a commit's id is a hash of its content and its parent's id, changing any old commit changes every id after it; history is tamper-evident.",
+      "Distributed means you can commit, branch, diff and read history offline; 'remote' repositories are just other copies you sync with.",
+      "Three areas: the working tree (your files), the index or staging area (what goes in the next commit), and the repository (committed history in .git).",
+      "Git tracks content, not empty folders; add a .gitkeep file if a folder must exist."
+     ],
+     "code": "git init shop && cd shop\necho \"# Shop\" > README.md\ngit add README.md                 # working tree -> staging area\ngit commit -m \"Add README\"        # staging area -> history\ngit log --oneline --graph --all   # see the history\n\ngit config --global user.name \"Asha Rao\"\ngit config --global user.email \"asha@example.com\"\ngit config --global init.defaultBranch main",
+     "pitfalls": [
+      "Thinking Git stores only diffs.",
+      "Committing secrets ('I'll delete it later' doesn't remove it from history).",
+      "Never setting user.name/email, so commits show the wrong author."
+     ],
+     "quiz": [
+      {
+       "q": "What does a Git commit store?",
+       "right": "A snapshot of the whole project plus parent, author and message",
+       "wrong": [
+        "Only the lines that changed",
+        "Only file names",
+        "A zip of the working folder"
+       ],
+       "why": "Unchanged files are shared between snapshots."
+      },
+      {
+       "q": "Why is Git called distributed?",
+       "right": "Every clone has the full history",
+       "wrong": [
+        "It splits files across servers",
+        "It needs several servers",
+        "It only works over the internet"
+       ],
+       "why": "You can work offline and sync later."
+      }
+     ],
+     "lang": "bash"
+    },
+    {
+     "id": "git-basics",
+     "title": "status, add, commit and the staging area",
+     "simple": "Packing a parcel: you pick which items go in the box (staging), check the contents list (status, diff), then seal and label it (commit). Items still on the table aren't in this parcel.",
+     "pro": "git status shows changes in the working tree and index; git add stages changes (whole files or hunks with -p); git commit records the staged snapshot; git diff shows unstaged changes and git diff --staged shows what will be committed. .gitignore keeps build output and secrets out.",
+     "inside": [
+      "The index is a binary file (.git/index) listing every tracked path with its blob id and file metadata; git add writes the file's content as a blob and updates the index entry.",
+      "git add -p lets you stage parts of a file, making focused commits out of messy work.",
+      "Good commits are small and focused, with a message that explains why: a short summary line (~50 chars), a blank line, then details.",
+      "git commit --amend replaces the last commit (new id); only do it before pushing or on your own branch.",
+      "A .gitignore entry doesn't untrack files already committed; use git rm --cached file."
+     ],
+     "code": "git status -s                       # short status\ngit diff                            # what's changed but not staged\ngit add -p src/OrderService.java    # stage only some hunks\ngit diff --staged                   # what will be committed\ngit commit -m \"Reject orders with zero quantity\" -m \"Quantity 0 created empty shipments (#412).\"\n\n# .gitignore\ntarget/\n*.log\n.env\n.idea/\n\ngit rm --cached .env                # stop tracking a file committed by mistake",
+     "pitfalls": [
+      "git add . blindly, committing build files or secrets.",
+      "Huge commits mixing unrelated changes.",
+      "Messages like 'fix' or 'wip'."
+     ],
+     "quiz": [
+      {
+       "q": "What does git diff --staged show?",
+       "right": "Changes that will go into the next commit",
+       "wrong": [
+        "Unstaged changes",
+        "The last commit",
+        "Remote changes"
+       ],
+       "why": "Plain git diff shows unstaged changes."
+      },
+      {
+       "q": "A file is already committed; you add it to .gitignore. What happens?",
+       "right": "Git keeps tracking it until you git rm --cached it",
+       "wrong": [
+        "It disappears from history",
+        "Git stops tracking it at once",
+        "The commit fails"
+       ],
+       "why": ".gitignore only affects untracked files."
+      }
+     ],
+     "lang": "bash"
+    },
+    {
+     "id": "git-branch",
+     "title": "Branches are just pointers",
+     "simple": "Sticky notes on pages of the photo album. Making a branch is sticking a new note on the current photo; committing moves your note forward to the new photo. The album itself isn't copied.",
+     "pro": "A branch is a file containing a commit id (refs/heads/feature-x). Creating a branch is instant and costs a few bytes. HEAD points to the current branch; committing moves that branch to the new commit. Switch branches with git switch (or the older checkout).",
+     "inside": [
+      "Because branches are just 41-byte files, feature branches cost nothing; use them freely for every change.",
+      "git switch updates the working tree and index to match the target commit, carrying uncommitted changes along if they don't conflict.",
+      "Remote-tracking branches (origin/main) are local records of where the remote's branches were at your last fetch.",
+      "Detached HEAD means HEAD points straight at a commit instead of a branch; new commits there are lost when you switch away unless you create a branch.",
+      "Deleting a branch deletes only the label; unmerged commits remain reachable through the reflog for a while."
+     ],
+     "code": "git switch -c feature/coupons      # create and switch\ngit branch                         # list local branches\ngit branch -vv                     # with upstream and ahead/behind\ncat .git/refs/heads/feature/coupons  # just a commit id\n\ngit switch main\ngit branch -d feature/coupons      # delete (refuses if unmerged)\ngit switch --detach v1.4.0         # look around an old version\ngit switch -c hotfix/1.4.1         # keep commits made there",
+     "pitfalls": [
+      "Working directly on main for everything.",
+      "Long-lived branches that drift for weeks.",
+      "Committing in detached HEAD and switching away."
+     ],
+     "quiz": [
+      {
+       "q": "What is a Git branch, physically?",
+       "right": "A small file holding a commit id",
+       "wrong": [
+        "A full copy of the repository",
+        "A folder of changed files",
+        "A database table"
+       ],
+       "why": "That's why branching is instant."
+      },
+      {
+       "q": "What does 'detached HEAD' mean?",
+       "right": "HEAD points at a commit, not a branch",
+       "wrong": [
+        "The repository is corrupted",
+        "The remote is gone",
+        "HEAD was deleted"
+       ],
+       "why": "Create a branch to keep any commits you make."
+      }
+     ],
+     "lang": "bash"
+    },
+    {
+     "id": "git-merge",
+     "title": "Merging and resolving conflicts",
+     "simple": "Two cooks edited the same recipe card. If they changed different lines, Git combines them. If both rewrote the same line, Git asks you which version to keep.",
+     "pro": "git merge combines another branch into the current one. If the current branch hasn't moved, it's a fast-forward (just move the pointer). Otherwise Git does a three-way merge using the common ancestor and creates a merge commit with two parents. Overlapping edits become conflicts you resolve by hand.",
+     "inside": [
+      "Three-way merge compares each side against the merge base: a change on only one side wins automatically; the same region changed on both sides is a conflict.",
+      "Conflict markers (<<<<<<<, =======, >>>>>>>) show both versions; setting merge.conflictStyle = zdiff3 also shows the base, making intent much clearer.",
+      "git merge --no-ff forces a merge commit even when a fast-forward is possible, preserving that a feature existed as a unit.",
+      "git rerere ('reuse recorded resolution') remembers how you solved a conflict and reapplies it next time.",
+      "Conflicts are cheaper the smaller and more frequent your merges are."
+     ],
+     "code": "git switch main\ngit merge feature/coupons            # fast-forward or a merge commit\n\n# a conflict\n# <<<<<<< HEAD\n# discount = total * 0.10;\n# ||||||| base\n# discount = 0;\n# =======\n# discount = coupon.apply(total);\n# >>>>>>> feature/coupons\n\n# edit the file to the right result, then\ngit add src/Pricing.java\ngit commit                            # completes the merge\n\ngit merge --abort                     # or give up and go back\ngit config --global merge.conflictStyle zdiff3\ngit config --global rerere.enabled true",
+     "pitfalls": [
+      "Committing files that still contain conflict markers.",
+      "Resolving conflicts without running the tests.",
+      "Merging huge long-lived branches once a month."
+     ],
+     "quiz": [
+      {
+       "q": "When is a merge a fast-forward?",
+       "right": "When the current branch hasn't moved since the other branched off",
+       "wrong": [
+        "When there are no conflicts",
+        "Always on main",
+        "When using --no-ff"
+       ],
+       "why": "Git just moves the pointer forward."
+      },
+      {
+       "q": "What does a three-way merge compare?",
+       "right": "Both branch tips against their common ancestor",
+       "wrong": [
+        "Only the two tips",
+        "Every commit one by one",
+        "The remote and local"
+       ],
+       "why": "The base shows who changed what."
+      }
+     ],
+     "lang": "bash"
+    },
+    {
+     "id": "git-remote",
+     "title": "Remotes: clone, fetch, pull and push",
+     "simple": "A shared photo album at the library and your own copy at home. Fetch is checking what's new at the library; pull is fetching and adding it to your album; push is taking your new photos to the library.",
+     "pro": "A remote is a named URL (origin) of another repository. git fetch downloads new objects and updates remote-tracking branches without touching your work. git pull = fetch + merge (or rebase). git push uploads your commits and moves the remote branch, refusing if it would lose others' commits.",
+     "inside": [
+      "Push is rejected as non-fast-forward when the remote has commits you don't have; fetch and integrate them first.",
+      "git pull --rebase (or pull.rebase = true) replays your local commits on top of the fetched ones, avoiding merge bubbles in history.",
+      "--force-with-lease is the safe force push: it refuses if the remote moved since you last fetched; plain --force can silently delete colleagues' work.",
+      "Upstream tracking (git push -u origin feature-x) lets plain git push / git pull know where to go and shows ahead/behind counts.",
+      "SSH keys or a credential helper with a personal access token avoid typing passwords; never put tokens in remote URLs that end up in logs."
+     ],
+     "code": "git clone git@github.com:acme/shop.git\ngit remote -v\n\ngit fetch origin                  # safe: only updates origin/*\ngit log --oneline main..origin/main   # what's new upstream\ngit pull --rebase                 # integrate, replaying my commits on top\n\ngit push -u origin feature/coupons      # first push, set upstream\ngit push --force-with-lease             # after rewriting my own branch\ngit config --global pull.rebase true",
+     "pitfalls": [
+      "git push --force on shared branches.",
+      "Pulling without knowing what's coming (fetch and look first).",
+      "Personal access tokens embedded in remote URLs."
+     ],
+     "quiz": [
+      {
+       "q": "What does git fetch change?",
+       "right": "Remote-tracking branches like origin/main, not your files",
+       "wrong": [
+        "Your working files",
+        "Your local main branch",
+        "The remote repository"
+       ],
+       "why": "It's always safe to run."
+      },
+      {
+       "q": "Why prefer --force-with-lease over --force?",
+       "right": "It refuses if someone else pushed since your last fetch",
+       "wrong": [
+        "It's faster",
+        "It skips hooks",
+        "It also deletes local branches"
+       ],
+       "why": "It protects colleagues' commits."
+      }
+     ],
+     "lang": "bash"
+    }
+   ]
+  },
+  {
+   "id": "git-team",
+   "level": "INTERMEDIATE",
+   "title": "Working in a team",
+   "emoji": "🤝",
+   "blurb": "Pull requests, rebase, branching strategies and undoing things.",
+   "topics": [
+    {
+     "id": "git-pr",
+     "title": "Pull requests and code review",
+     "simple": "Before a new dish goes on the menu, a colleague tastes it. The pull request is the tasting plate: here's the change, here's why, please check it before it reaches customers.",
+     "pro": "A pull request (merge request) proposes merging a branch, shows the diff, runs CI checks and collects reviews. Branch protection requires passing checks and approvals before merging. Merge options: merge commit, squash (one commit per PR) or rebase.",
+     "inside": [
+      "Small PRs (a few hundred lines) get faster, better reviews; split large changes into stacked PRs or feature-flagged steps.",
+      "Describe the why, how to test, risks and screenshots; link the issue. Reviewers spend their time understanding intent.",
+      "Squash merging keeps main's history one-commit-per-change, but loses the individual commits; rebase merging keeps them linear.",
+      "CODEOWNERS assigns required reviewers per path; required status checks block merges until CI is green.",
+      "Review for correctness, clarity, tests and risk; leave style nits to formatters and linters in CI."
+     ],
+     "code": "git switch -c fix/zero-qty-orders\n# ...commit...\ngit push -u origin fix/zero-qty-orders\ngh pr create --title \"Reject orders with zero quantity\" --body \"Fixes #412. Adds validation and a test.\"\ngh pr checks                      # CI status\ngh pr merge --squash --delete-branch\n\n# .github/CODEOWNERS\n/src/main/java/com/shop/payments/  @acme/payments-team\n*.sql                              @acme/dba",
+     "pitfalls": [
+      "2,000-line pull requests.",
+      "Merging with failing checks 'just this once'.",
+      "Reviews that only comment on formatting."
+     ],
+     "quiz": [
+      {
+       "q": "Main benefit of squash merging?",
+       "right": "One tidy commit per change on main",
+       "wrong": [
+        "Keeps every intermediate commit",
+        "Avoids CI",
+        "Makes branches permanent"
+       ],
+       "why": "History reads as a list of finished changes."
+      },
+      {
+       "q": "What does a CODEOWNERS file do?",
+       "right": "Requests or requires reviews from owners of specific paths",
+       "wrong": [
+        "Sets file permissions",
+        "Encrypts code",
+        "Picks the merge strategy"
+       ],
+       "why": "With branch protection, their approval is required."
+      }
+     ],
+     "lang": "bash"
+    },
+    {
+     "id": "git-rebase",
+     "title": "Rebase vs merge",
+     "simple": "Merge is writing 'and then we joined our notes' in the diary. Rebase is rewriting your pages as if you'd started after your colleague finished: a cleaner diary, but new pages, so never rewrite pages someone else already copied.",
+     "pro": "git rebase main replays your branch's commits on top of main, creating new commits with new ids and a linear history. Merge preserves the true history with a merge commit. Rule: rebase your own unpublished or personal branch freely; never rebase commits others have based work on.",
+     "inside": [
+      "Rebase cherry-picks each commit in turn onto the new base; conflicts are resolved per commit (git rebase --continue / --abort).",
+      "Rebased commits are new objects: the old ones still exist until garbage collection, reachable through the reflog (ORIG_HEAD).",
+      "Because ids change, anyone who had the old commits ends up with duplicates when they pull; hence the golden rule.",
+      "git rebase --update-refs (Git 2.38+) moves dependent branches too, which is handy for stacked PRs.",
+      "Teams often use 'rebase locally, merge (or squash) via PR' to get readable history without rewriting shared commits."
+     ],
+     "code": "git switch feature/coupons\ngit fetch origin\ngit rebase origin/main            # replay my commits on the latest main\n# conflict? fix the files, then\ngit add -A && git rebase --continue\ngit rebase --abort                # or back out entirely\n\ngit push --force-with-lease       # my branch's ids changed\n\n#   before:  main: A--B--C          after:  main: A--B--C\n#                \\                                      \\\n#   feature:      D--E               feature:            D'--E'",
+     "pitfalls": [
+      "Rebasing main or other shared branches.",
+      "Forgetting --force-with-lease after rebasing a pushed branch (or using plain --force).",
+      "Panicking mid-rebase instead of --abort."
+     ],
+     "quiz": [
+      {
+       "q": "Why must you not rebase commits others have pulled?",
+       "right": "Rebase creates new commits, so their copies diverge into duplicates",
+       "wrong": [
+        "It deletes the remote",
+        "It's slower than merge",
+        "Rebase can't handle conflicts"
+       ],
+       "why": "History they built on is rewritten."
+      },
+      {
+       "q": "After a rebase, the old commits are…",
+       "right": "Still recoverable via the reflog for a while",
+       "wrong": [
+        "Deleted immediately",
+        "Merged into the new ones",
+        "Pushed to the remote"
+       ],
+       "why": "ORIG_HEAD and the reflog point to them."
+      }
+     ],
+     "lang": "bash"
+    },
+    {
+     "id": "git-flow",
+     "title": "Branching strategies: trunk-based vs GitFlow",
+     "simple": "A single kitchen line where every cook adds dishes continuously and the head chef tastes everything as it comes (trunk-based), versus separate kitchens for drafts, tasting, and serving that are merged on schedule (GitFlow).",
+     "pro": "Trunk-based development: short-lived branches (hours to a day or two) merged into main continuously, with feature flags hiding unfinished work and main always releasable. GitFlow: long-lived develop and main branches, plus feature, release and hotfix branches, suited to scheduled, versioned releases.",
+     "inside": [
+      "Research behind the DORA metrics associates trunk-based development with higher delivery performance, mainly because small, frequent integration keeps merges easy.",
+      "Feature flags decouple deploy from release: code ships dark and is turned on per user group, and turned off instantly if it misbehaves.",
+      "GitFlow's long-lived branches mean big merges and slower feedback; it still fits products that maintain several released versions (installed software, SDKs).",
+      "Release branches (release/1.4) let you stabilise and patch a version while main moves on; tags mark exactly what shipped.",
+      "Whatever the model, protect main: required reviews, green CI, no direct pushes."
+     ],
+     "code": "# trunk-based\ngit switch -c small-change        # lives a few hours\n# ...commit, PR, merge to main; deploy automatically\n\nif (flags.isEnabled(\"new-checkout\", user)) newCheckout(); else oldCheckout();   // unfinished work stays dark\n\n# GitFlow-style release\ngit switch -c release/1.4 develop\ngit tag -a v1.4.0 -m \"Release 1.4.0\" && git push origin v1.4.0\ngit switch -c hotfix/1.4.1 v1.4.0",
+     "pitfalls": [
+      "Feature branches that live for months.",
+      "Feature flags never cleaned up after launch.",
+      "Picking GitFlow for a web service deployed many times a day."
+     ],
+     "quiz": [
+      {
+       "q": "What lets trunk-based teams merge unfinished features safely?",
+       "right": "Feature flags",
+       "wrong": [
+        "Long-lived branches",
+        "Force pushes",
+        "Disabling CI"
+       ],
+       "why": "Code is deployed but not active."
+      },
+      {
+       "q": "When does GitFlow still make sense?",
+       "right": "When you maintain several released versions on a schedule",
+       "wrong": [
+        "For continuously deployed web services",
+        "Never",
+        "For one-person projects only"
+       ],
+       "why": "Release branches support patches to old versions."
+      }
+     ],
+     "lang": "bash"
+    },
+    {
+     "id": "git-undo",
+     "title": "Undoing things: restore, reset, revert, amend",
+     "simple": "Different erasers for different mistakes: rub out today's scribble (restore), tear out pages you haven't shown anyone (reset), or publish a correction notice for a page everyone already read (revert).",
+     "pro": "git restore discards working-tree changes or unstages files. git reset moves the current branch to another commit (--soft keeps changes staged, --mixed keeps them unstaged, --hard discards them). git revert creates a new commit that undoes an earlier one, safe for shared history. git commit --amend fixes the last commit.",
+     "inside": [
+      "reset rewrites where your branch points; use it only on commits not yet shared. revert adds history and is the right tool on main.",
+      "--hard throws away uncommitted work that the reflog can't recover (it was never committed); commit or stash first if unsure.",
+      "Reverting a merge commit needs -m 1 to choose the mainline parent; re-merging that branch later needs reverting the revert.",
+      "git restore --source=HEAD~2 path brings back an old version of one file without moving branches.",
+      "Almost anything committed is recoverable through the reflog for ~90 days by default; uncommitted, unstaged work is not."
+     ],
+     "code": "git restore src/App.java              # discard my edits to a file\ngit restore --staged src/App.java     # unstage, keep edits\n\ngit commit --amend -m \"Better message\" # fix the last (unpushed) commit\n\ngit reset --soft HEAD~1               # undo last commit, keep changes staged\ngit reset --hard origin/main          # throw away local commits and edits (careful!)\n\ngit revert 3f2a9c1                    # safe on shared branches: a new undo commit\ngit revert -m 1 8d7e6f5               # undo a merge commit\n\ngit restore --source=v1.3.0 pom.xml   # old version of one file",
+     "pitfalls": [
+      "reset --hard with uncommitted work you wanted.",
+      "Resetting commits already pushed to main.",
+      "Amending a commit others already pulled."
+     ],
+     "quiz": [
+      {
+       "q": "Safest way to undo a bad commit already on main?",
+       "right": "git revert",
+       "wrong": [
+        "git reset --hard",
+        "git commit --amend",
+        "Delete the branch"
+       ],
+       "why": "It adds a new commit instead of rewriting history."
+      },
+      {
+       "q": "What does git reset --soft HEAD~1 do?",
+       "right": "Moves the branch back one commit, keeping its changes staged",
+       "wrong": [
+        "Deletes the last commit's changes",
+        "Pushes to remote",
+        "Reverts the commit with a new one"
+       ],
+       "why": "Handy to redo the last commit."
+      }
+     ],
+     "lang": "bash"
+    },
+    {
+     "id": "git-stash",
+     "title": "Stash and cherry-pick",
+     "simple": "Stash is putting your half-built model in a drawer so you can clear the desk for an urgent job. Cherry-pick is photocopying one specific page from another notebook into yours.",
+     "pro": "git stash saves uncommitted changes and cleans the working tree; git stash pop reapplies them. git cherry-pick <commit> applies the changes of one commit onto the current branch as a new commit, e.g. back-porting a fix to a release branch.",
+     "inside": [
+      "Stashes are stored as special commits under refs/stash; git stash list shows them, and they're local only (never pushed).",
+      "git stash -u includes untracked files; by default new files are left behind.",
+      "Cherry-picked commits get new ids; git cherry-pick -x appends '(cherry picked from commit ...)' to keep traceability.",
+      "Cherry-picking a range (A..B) or a merge commit (-m) is possible but signals that a merge might have been the better tool.",
+      "Worktrees (git worktree add ../shop-hotfix release/1.4) are often better than stashing: a second checkout of another branch in a separate folder."
+     ],
+     "code": "git stash push -u -m \"half-done coupon UI\"\ngit switch release/1.4\n# ...fix the urgent bug, commit...\ngit switch feature/coupons\ngit stash pop                         # changes are back\n\ngit cherry-pick -x 9c1e2d3            # bring one fix onto release/1.4\n\ngit worktree add ../shop-hotfix release/1.4   # or work in a second folder\ngit worktree list",
+     "pitfalls": [
+      "Forgetting stashes for weeks (they pile up silently).",
+      "Cherry-picking whole feature branches commit by commit.",
+      "Expecting stashes to be backed up on the remote."
+     ],
+     "quiz": [
+      {
+       "q": "Are stashes pushed with git push?",
+       "right": "No, they're local only",
+       "wrong": [
+        "Yes, always",
+        "Only with -u",
+        "Only to origin"
+       ],
+       "why": "Commit to a branch if you need it backed up."
+      },
+      {
+       "q": "What does cherry-pick -x add?",
+       "right": "A note in the message saying which commit it came from",
+       "wrong": [
+        "Executable permission",
+        "A tag",
+        "A merge commit"
+       ],
+       "why": "Helps trace back-ported fixes."
+      }
+     ],
+     "lang": "bash"
+    }
+   ]
+  },
+  {
+   "id": "git-inside",
+   "level": "ADVANCED",
+   "title": "Inside Git",
+   "emoji": "🔬",
+   "blurb": "Objects, refs, the reflog and packfiles.",
+   "topics": [
+    {
+     "id": "git-objects",
+     "title": "Blobs, trees, commits and hashes",
+     "simple": "A library where every book is filed by a fingerprint of its exact words. Two identical books get the same fingerprint, so only one copy is kept. Shelves (trees) list books and smaller shelves; a catalogue card (commit) points at the top shelf.",
+     "pro": "Git is a content-addressable object store. Blobs hold file contents, trees hold directory listings (names, modes, ids of blobs and sub-trees), commits point to a root tree, parent commit(s), author, committer and message. Annotated tags are a fourth type. Each object's id is the hash of its type, size and content (SHA-1 by default, SHA-256 supported).",
+     "inside": [
+      "Objects are stored zlib-compressed in .git/objects/ab/cdef... (first two hex chars as folder) until packed.",
+      "A blob has no file name; names live in trees. Renaming a file creates a new tree but reuses the same blob.",
+      "Changing one file creates a new blob, new trees along its path up to the root, and a new commit; everything else is shared.",
+      "Git detects renames heuristically by content similarity when showing diffs; it doesn't record them.",
+      "SHA-1 collision attacks exist; Git uses a hardened SHA-1 that detects known attacks, and repositories can be created with --object-format=sha256."
+     ],
+     "code": "echo 'hello' | git hash-object --stdin       # ce013625030ba8dba906f756967f9e9ca394464a\ngit cat-file -t HEAD                         # commit\ngit cat-file -p HEAD\n# tree 4b825dc6...\n# parent 1a2b3c4d...\n# author Asha Rao <asha@example.com> 1767171000 +0530\n#\n# Reject orders with zero quantity\ngit cat-file -p 'HEAD^{tree}'\n# 100644 blob 8baef1b4...  README.md\n# 040000 tree 3c4e9cd7...  src\ngit count-objects -vH",
+     "pitfalls": [
+      "Thinking Git stores file names inside blobs.",
+      "Assuming renames are recorded.",
+      "Editing files in .git by hand."
+     ],
+     "quiz": [
+      {
+       "q": "Where does Git store a file's name?",
+       "right": "In the tree object that lists it",
+       "wrong": [
+        "In the blob",
+        "In the commit message",
+        "In .gitignore"
+       ],
+       "why": "Blobs are just contents."
+      },
+      {
+       "q": "Two files with identical content in different folders are stored as…",
+       "right": "One blob referenced twice",
+       "wrong": [
+        "Two blobs",
+        "A diff",
+        "A symlink"
+       ],
+       "why": "Content addressing deduplicates automatically."
+      }
+     ],
+     "picture": "commit ─▶ tree (root)\n            ├── README.md ─▶ blob 8baef1\n            └── src/ ─▶ tree 3c4e9c\n                          └── App.java ─▶ blob 91ad0e\nparent commit ─▶ its own tree (shares unchanged blobs)",
+     "lang": "bash"
+    },
+    {
+     "id": "git-refs",
+     "title": "Refs, HEAD and the reflog",
+     "simple": "Bookmarks in the photo album (refs), a 'you are here' marker (HEAD), and a diary of every place your bookmarks have pointed, so you can always find your way back.",
+     "pro": "Refs are names for commits: branches (refs/heads/*), remote-tracking branches (refs/remotes/*), tags (refs/tags/*). HEAD is a symbolic ref to the current branch. The reflog records every change to HEAD and branch tips locally, which is how 'lost' commits after a bad reset or rebase are recovered.",
+     "inside": [
+      "Refs live as files in .git/refs or packed together in .git/packed-refs; newer Git can use the reftable format for big repositories.",
+      "HEAD~2 means two first-parents back; HEAD^2 means the second parent of a merge; main@{yesterday} uses the reflog for time travel.",
+      "Reflog entries expire (90 days for reachable, 30 for unreachable by default), and the reflog is local: it isn't pushed or cloned.",
+      "Lightweight tags are just refs; annotated tags are objects with a tagger, date, message and optional signature (use them for releases).",
+      "git symbolic-ref HEAD shows which branch you're on."
+     ],
+     "code": "cat .git/HEAD                      # ref: refs/heads/main\ngit rev-parse HEAD~2 main@{1}\n\n# 'I reset --hard and lost my commits!'\ngit reflog\n# 3f2a9c1 HEAD@{0}: reset: moving to origin/main\n# 9d8e7f6 HEAD@{1}: commit: Add coupon validation      <- here it is\ngit branch rescue 9d8e7f6          # bring it back\n\ngit tag -a v1.5.0 -m \"Release 1.5.0\"   # annotated tag for releases",
+     "pitfalls": [
+      "Believing a reset or deleted branch is unrecoverable.",
+      "Lightweight tags for releases.",
+      "Expecting someone else's reflog to have your commits."
+     ],
+     "quiz": [
+      {
+       "q": "You reset --hard and lost two commits. How do you find them?",
+       "right": "git reflog, then create a branch at the commit",
+       "wrong": [
+        "They're gone forever",
+        "git fsck --delete",
+        "Ask the remote"
+       ],
+       "why": "The reflog remembers where HEAD has been."
+      },
+      {
+       "q": "What does HEAD^2 mean?",
+       "right": "The second parent of a merge commit",
+       "wrong": [
+        "Two commits back",
+        "The commit after HEAD",
+        "The second branch"
+       ],
+       "why": "HEAD~2 is two first-parents back."
+      }
+     ],
+     "lang": "bash"
+    },
+    {
+     "id": "git-packs",
+     "title": "Packfiles, delta compression and gc",
+     "simple": "Moving house: instead of carrying every item loose, you pack them into boxes, and for near-identical items you pack one and a note saying 'same as that one, but with a red handle'.",
+     "pro": "Loose objects are periodically packed into packfiles: compressed objects stored as deltas against similar objects, with an .idx index for fast lookup. git gc (or auto gc and git maintenance) packs objects, prunes unreachable ones and packs refs. Network transfers send packfiles.",
+     "inside": [
+      "Delta compression works across files and history: Git chooses similar objects (often previous versions of the same file) as bases, regardless of commit order.",
+      "The .idx file maps object ids to offsets in the pack; multi-pack indexes and bitmaps speed up big repositories.",
+      "Clone and fetch negotiate which objects the client already has, then the server streams a custom pack with only what's missing.",
+      "Binary files that change wholesale (images, zips) compress badly and bloat history forever; that's what Git LFS is for.",
+      "git maintenance start schedules background prefetch, commit-graph writing and repacking for large repos."
+     ],
+     "code": "git count-objects -vH             # loose vs packed size\ngit gc                            # pack and prune now\nls .git/objects/pack/             # pack-*.pack and pack-*.idx\ngit verify-pack -v .git/objects/pack/pack-*.idx | sort -k3 -n | tail -5   # biggest objects\n\ngit maintenance start             # scheduled background maintenance\n\n# find what bloats the history\ngit rev-list --objects --all | git cat-file --batch-check='%(objecttype) %(objectname) %(objectsize) %(rest)' | sort -k3 -n | tail -10",
+     "pitfalls": [
+      "Committing large binaries and wondering why clones are slow.",
+      "Deleting files to shrink the repo (history still has them).",
+      "Disabling gc on big repositories."
+     ],
+     "quiz": [
+      {
+       "q": "Does deleting a big file in a new commit shrink the repository?",
+       "right": "No, history still contains it",
+       "wrong": [
+        "Yes, immediately",
+        "Yes, after a push",
+        "Only on the remote"
+       ],
+       "why": "Rewriting history is needed to remove it."
+      },
+      {
+       "q": "What do packfiles store besides compressed objects?",
+       "right": "Deltas against similar objects",
+       "wrong": [
+        "Only file names",
+        "Only the latest version",
+        "Database rows"
+       ],
+       "why": "That's how history stays compact."
+      }
+     ],
+     "lang": "bash"
+    },
+    {
+     "id": "git-bisect",
+     "title": "Finding bugs with bisect, blame and log -S",
+     "simple": "Finding when the milk went off: check the middle day in the fridge log; if it was fine then, the problem started later; halve again. Ten checks cover a thousand days.",
+     "pro": "git bisect binary-searches history for the commit that introduced a bug: mark a good and a bad commit, test the midpoint, repeat. git bisect run automates it with a script. git blame shows who last changed each line; git log -S / -G finds commits that added or removed a string.",
+     "inside": [
+      "Bisect needs log2(n) steps: about 10 tests for 1,000 commits.",
+      "git bisect run ./test.sh uses the exit code: 0 good, 1–124 bad, 125 skip (can't test this commit).",
+      "git blame -w ignores whitespace, -C -C detects lines moved from other files; .git-blame-ignore-revs skips bulk formatting commits.",
+      "git log -S'functionName' (the pickaxe) finds when a string's count changed; -G with a regex matches changed lines.",
+      "git log -L :method:File.java traces the history of a single function."
+     ],
+     "code": "git bisect start\ngit bisect bad HEAD\ngit bisect good v1.4.0\n# Git checks out a midpoint; test, then\ngit bisect good          # or: git bisect bad\n# ...repeat until: 3f2a9c1 is the first bad commit\ngit bisect reset\n\n# fully automatic\ngit bisect start HEAD v1.4.0\ngit bisect run ./mvnw -q -Dtest=PricingTest test\n\ngit blame -w -C -C src/main/java/com/shop/Pricing.java\ngit log -S'applyCoupon' --oneline\ngit log -L :discount:src/main/java/com/shop/Pricing.java",
+     "pitfalls": [
+      "Debugging a regression by reading every commit since the last release.",
+      "Blame used to assign fault rather than find context.",
+      "Bulk-reformatting commits that ruin blame (use an ignore-revs file)."
+     ],
+     "quiz": [
+      {
+       "q": "About how many steps does bisect need for 1,000 commits?",
+       "right": "About 10",
+       "wrong": [
+        "About 500",
+        "About 100",
+        "1,000"
+       ],
+       "why": "It halves the range each step."
+      },
+      {
+       "q": "Which command finds commits that added or removed a string?",
+       "right": "git log -S'text'",
+       "wrong": [
+        "git grep",
+        "git status",
+        "git blame -S"
+       ],
+       "why": "The pickaxe looks at changes, not the current code."
+      }
+     ],
+     "lang": "bash"
+    },
+    {
+     "id": "git-hooks",
+     "title": "Hooks and interactive rebase",
+     "simple": "A spell-checker that runs every time you sign a letter (a pre-commit hook), and a quiet editing session before sending, where you merge, reword and reorder your draft pages (interactive rebase).",
+     "pro": "Hooks are scripts Git runs at events: pre-commit, commit-msg, pre-push (client side), pre-receive and update (server side). Client hooks aren't cloned, so teams share them via tools (pre-commit framework, Husky, Lefthook) and enforce the important checks in CI. git rebase -i rewrites a branch's commits: reorder, squash, fixup, reword, edit, drop.",
+     "inside": [
+      "Hooks live in .git/hooks or a folder set by core.hooksPath (which can be committed); they must be executable.",
+      "Anyone can skip client hooks with --no-verify, so they're a convenience; CI and branch protection are the guarantee.",
+      "git commit --fixup=<sha> plus git rebase -i --autosquash folds review fixes into the right commits automatically.",
+      "exec lines in an interactive rebase run a command (like the tests) after each commit, proving every commit builds.",
+      "Interactive rebase rewrites history: use it on your own branch before merging, not on shared branches."
+     ],
+     "code": "# .githooks/pre-commit (git config core.hooksPath .githooks)\n#!/bin/sh\n./mvnw -q spotless:check || { echo \"Run ./mvnw spotless:apply\"; exit 1; }\n\n# tidy a branch before the PR\ngit commit --fixup=3f2a9c1          # 'fixup! Add coupon validation'\ngit rebase -i --autosquash main\n# pick 3f2a9c1 Add coupon validation\n# fixup 7b8c9d0 fixup! Add coupon validation\n# reword 1e2f3a4 Wire coupon into checkout\n# exec ./mvnw -q test\n\ngit commit --no-verify              # skips hooks (CI still checks)",
+     "pitfalls": [
+      "Relying only on client hooks for policy.",
+      "Slow pre-commit hooks that make people skip them.",
+      "Interactive rebase on a shared branch."
+     ],
+     "quiz": [
+      {
+       "q": "Why can't client-side hooks enforce team policy alone?",
+       "right": "They aren't cloned and can be skipped with --no-verify",
+       "wrong": [
+        "They only run on servers",
+        "They need root",
+        "They're deprecated"
+       ],
+       "why": "Enforce in CI and branch protection too."
+      },
+      {
+       "q": "What does --autosquash do?",
+       "right": "Moves fixup! commits next to their targets and marks them as fixups",
+       "wrong": [
+        "Squashes every commit into one",
+        "Deletes merge commits",
+        "Pushes automatically"
+       ],
+       "why": "Pairs with git commit --fixup."
+      }
+     ],
+     "lang": "bash"
+    }
+   ]
+  },
+  {
+   "id": "git-scale",
+   "level": "EXPERT",
+   "title": "Git at scale",
+   "emoji": "🏢",
+   "blurb": "Monorepos, large files, secrets and releases.",
+   "topics": [
+    {
+     "id": "git-monorepo",
+     "title": "Monorepos, sparse checkout and partial clone",
+     "simple": "A giant library where you don't need every book at home: you borrow only the shelves you study (sparse checkout) and fetch individual books the moment you open them (partial clone).",
+     "pro": "Large repositories stay usable with partial clone (--filter=blob:none downloads file contents on demand), sparse checkout (only some directories in the working tree), shallow clones for CI, commit-graph files and filesystem monitoring. Monorepos trade simpler cross-project changes for heavier tooling (build caching, CODEOWNERS, selective CI).",
+     "inside": [
+      "--filter=blob:none clones all commits and trees but fetches blobs lazily when checked out; --filter=tree:0 is even lighter but makes history walks slower.",
+      "Sparse checkout in cone mode is fast because it matches whole directories.",
+      "Shallow clones (--depth 1) are great for one-off CI builds but break commands that need history (merge-base, describe) unless deepened.",
+      "core.fsmonitor and untracked cache make git status fast in huge working trees.",
+      "Selective CI (only build and test what changed, using path filters or a build graph like Bazel/Gradle) is what makes a monorepo practical."
+     ],
+     "code": "git clone --filter=blob:none --sparse git@github.com:acme/platform.git\ncd platform\ngit sparse-checkout set services/orders libs/common    # only what I work on\n\ngit clone --depth 1 --single-branch -b main https://github.com/acme/platform.git   # CI\n\ngit config core.fsmonitor true\ngit config core.untrackedCache true\ngit commit-graph write --reachable\n\n# GitHub Actions: run only when this service changes\non:\n  push:\n    paths: [ \"services/orders/**\", \"libs/common/**\" ]",
+     "pitfalls": [
+      "Cloning a 20 GB monorepo fully on every CI run.",
+      "Shallow clones where tools need history.",
+      "A monorepo without selective builds."
+     ],
+     "quiz": [
+      {
+       "q": "What does --filter=blob:none do?",
+       "right": "Downloads file contents only when needed",
+       "wrong": [
+        "Skips all history",
+        "Removes binaries forever",
+        "Clones only one branch"
+       ],
+       "why": "Commits and trees come first; blobs on demand."
+      },
+      {
+       "q": "What makes CI practical in a monorepo?",
+       "right": "Building and testing only what changed",
+       "wrong": [
+        "Running everything every time",
+        "Disabling tests",
+        "One giant job"
+       ],
+       "why": "Path filters or a build graph limit the work."
+      }
+     ],
+     "lang": "bash"
+    },
+    {
+     "id": "git-lfs",
+     "title": "Large files and Git LFS",
+     "simple": "Instead of storing every heavy piece of furniture in your diary, you write 'sofa #42 is in the warehouse' and keep the sofa in a warehouse built for big things.",
+     "pro": "Git LFS replaces large files (images, videos, models, datasets) in the repository with small pointer files, and stores the content on an LFS server. Clones download only the versions they check out, keeping the repository small and fast.",
+     "inside": [
+      "A pointer file contains the LFS spec version, a SHA-256 oid and the size; smudge/clean filters swap pointers and content on checkout and add.",
+      ".gitattributes declares which patterns use LFS; commit it so everyone uses the same rules.",
+      "Files already committed normally stay in history; git lfs migrate rewrites history to move them (coordinate with the team).",
+      "Hosting providers meter LFS storage and bandwidth; CI caches or GIT_LFS_SKIP_SMUDGE=1 avoid downloading assets a job doesn't need.",
+      "LFS is for large binary assets, not build outputs: those belong in an artifact repository (Maven, container registry)."
+     ],
+     "code": "git lfs install\ngit lfs track \"*.psd\" \"models/*.onnx\"\ngit add .gitattributes\ngit add design/home.psd\ngit commit -m \"Add home screen design\"\n\ncat .gitattributes\n# *.psd filter=lfs diff=lfs merge=lfs -text\n\ngit show HEAD:design/home.psd        # what Git actually stores: a pointer\n# version https://git-lfs.github.com/spec/v1\n# oid sha256:4d7a2146...\n# size 48211337\n\nGIT_LFS_SKIP_SMUDGE=1 git clone git@github.com:acme/app.git   # pointers only",
+     "pitfalls": [
+      "Committing big binaries without LFS.",
+      "Storing build artifacts in Git at all.",
+      "Forgetting to commit .gitattributes."
+     ],
+     "quiz": [
+      {
+       "q": "What does Git store for an LFS-tracked file?",
+       "right": "A small pointer with the content's hash and size",
+       "wrong": [
+        "The full file",
+        "A zip of the file",
+        "Nothing"
+       ],
+       "why": "The content lives on the LFS server."
+      },
+      {
+       "q": "Where should build outputs like jars go?",
+       "right": "An artifact repository, not Git",
+       "wrong": [
+        "Git LFS",
+        "The main branch",
+        "A stash"
+       ],
+       "why": "Version the source; publish the binaries."
+      }
+     ],
+     "lang": "bash"
+    },
+    {
+     "id": "git-secrets",
+     "title": "Secrets in history and signed commits",
+     "simple": "Writing your PIN in a diary and later crossing it out: everyone who has a copy of the diary can still read it underneath. The only real fix is changing the PIN.",
+     "pro": "Anything committed is in every clone, forks and caches, even after deletion. If a secret leaks: revoke and rotate it immediately, then optionally rewrite history (git filter-repo) and ask everyone to re-clone. Prevent leaks with secret scanning (pre-commit and server side). Sign commits and tags (SSH or GPG) to prove authorship.",
+     "inside": [
+      "Push protection and secret scanning on hosting platforms block known token formats before they land.",
+      "git filter-repo (the recommended replacement for filter-branch) rewrites history to remove files or replace strings; all ids change, so coordinate.",
+      "Rotation matters more than rewriting: assume a pushed secret was copied within minutes.",
+      "Commit author fields are just text anyone can set; signatures (gpg.format = ssh, user.signingkey) let platforms show 'Verified'.",
+      "Keep secrets out of the repo entirely: environment variables, a secret manager (Vault, AWS Secrets Manager) and .env files in .gitignore."
+     ],
+     "code": "# prevent\ngitleaks protect --staged          # in a pre-commit hook\necho \".env\" >> .gitignore\n\n# a key leaked: 1) revoke and rotate it NOW, then clean history\npip install git-filter-repo\ngit filter-repo --replace-text <(echo 'AKIAABCDEFGHIJKLMNOP==>REMOVED')\ngit push --force --all && git push --force --tags   # everyone re-clones\n\n# sign commits with an SSH key\ngit config --global gpg.format ssh\ngit config --global user.signingkey ~/.ssh/id_ed25519.pub\ngit config --global commit.gpgsign true\ngit log --show-signature -1",
+     "pitfalls": [
+      "Deleting the file in a new commit and calling it fixed.",
+      "Rewriting history but not rotating the secret.",
+      "Assuming author names prove who wrote a commit."
+     ],
+     "quiz": [
+      {
+       "q": "First action when a secret is pushed to a public repo?",
+       "right": "Revoke and rotate the secret",
+       "wrong": [
+        "Delete the file",
+        "Rewrite history",
+        "Make the repo private"
+       ],
+       "why": "Assume it was already copied."
+      },
+      {
+       "q": "What do signed commits prove?",
+       "right": "That the commit was made by the holder of the signing key",
+       "wrong": [
+        "That the code is bug-free",
+        "That CI passed",
+        "That the author name is real text"
+       ],
+       "why": "Author fields alone can be set to anything."
+      }
+     ],
+     "lang": "bash"
+    },
+    {
+     "id": "git-release",
+     "title": "Tags, semantic versioning and changelogs",
+     "simple": "Numbering editions of a book: 2.0 means 'big changes, old notes may not match', 2.1 'new chapters added', 2.1.1 'typos fixed'. A label on the exact printing (a tag) says which text went out.",
+     "pro": "Releases are marked with annotated tags (v1.5.0). Semantic versioning (MAJOR.MINOR.PATCH) signals compatibility: major for breaking changes, minor for features, patch for fixes. Conventional Commits (feat:, fix:, feat!:) make commit messages machine-readable, so tools can compute the next version and generate changelogs.",
+     "inside": [
+      "git describe --tags gives 'v1.5.0-3-g3f2a9c1' (3 commits after v1.5.0), handy for build version strings.",
+      "Tags aren't pushed by default: git push --follow-tags pushes annotated tags pointing at pushed commits.",
+      "Release tooling (semantic-release, release-please, JReleaser) reads Conventional Commits, bumps versions, writes CHANGELOG.md and publishes artifacts.",
+      "Moving or deleting a published tag breaks reproducibility for everyone who fetched it; release a new version instead.",
+      "Signed tags plus build provenance (SLSA attestations) let consumers verify exactly what was released."
+     ],
+     "code": "git commit -m \"feat(checkout): support UPI collect requests\"\ngit commit -m \"fix(pricing): round discounts half-up\"\ngit commit -m \"feat(api)!: remove deprecated /v1/orders\" -m \"BREAKING CHANGE: use /v2/orders\"\n\ngit tag -a v2.0.0 -m \"Release 2.0.0\"\ngit push --follow-tags\ngit describe --tags          # v2.0.0-3-g3f2a9c1\n\n## CHANGELOG.md (generated)\n## 2.0.0 (2026-12-23)\n### ⚠ BREAKING CHANGES\n* api: remove deprecated /v1/orders\n### Features\n* checkout: support UPI collect requests",
+     "pitfalls": [
+      "Moving a tag that was already published.",
+      "Version numbers that don't reflect breaking changes.",
+      "Lightweight tags with no message for releases."
+     ],
+     "quiz": [
+      {
+       "q": "Under semver, a breaking API change bumps…",
+       "right": "The major version",
+       "wrong": [
+        "The minor version",
+        "The patch version",
+        "Nothing"
+       ],
+       "why": "Consumers know to expect migration work."
+      },
+      {
+       "q": "What does 'feat!:' signal in Conventional Commits?",
+       "right": "A feature with a breaking change",
+       "wrong": [
+        "An urgent feature",
+        "A reverted feature",
+        "A draft"
+       ],
+       "why": "The ! (or a BREAKING CHANGE footer) marks it."
+      }
+     ],
+     "lang": "bash"
+    }
+   ]
+  }
+ ]
+}

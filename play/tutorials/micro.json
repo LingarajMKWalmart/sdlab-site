@@ -1,0 +1,807 @@
+{
+ "format": 1,
+ "version": 1,
+ "chapters": [
+  {
+   "id": "ms-why",
+   "level": "BEGINNER",
+   "title": "Why (and when) microservices",
+   "emoji": "🧭",
+   "blurb": "Monoliths, microservices, boundaries and the costs.",
+   "topics": [
+    {
+     "id": "ms-what",
+     "title": "Monolith vs microservices",
+     "simple": "One big restaurant kitchen where everyone shares the stove (a monolith) versus a food court of small stalls, each with its own kitchen and menu (microservices). The food court scales and changes stall by stall, but customers now walk between stalls and someone has to keep the whole court running.",
+     "pro": "A monolith deploys as one unit; microservices split a system into independently deployable services, each owning its data and a business capability, communicating over the network. The gains are team autonomy, independent deployment and scaling; the costs are distributed-systems complexity: network failures, data consistency, observability and operations.",
+     "inside": [
+      "A well-structured modular monolith (clear modules, enforced boundaries) gets many of the benefits with none of the network costs, and is the usual starting point.",
+      "Microservices pay off mainly for organisational scale: many teams that would otherwise block each other in one codebase and one release train.",
+      "Every in-process call that becomes a network call adds latency, failure modes and the need for retries, timeouts and idempotency.",
+      "A 'distributed monolith' (services that must be deployed together or share a database) has all the costs and none of the benefits.",
+      "Conway's law: systems mirror the communication structure of the organisation; design service boundaries and team boundaries together."
+     ],
+     "code": "Rough decision guide\n────────────────────────────────────────────────\n1–3 teams, product still changing fast        → modular monolith\nClear, stable domains + many teams           → extract services along domains\nOne part needs very different scaling/tech   → extract that part only\nShared DB between 'services'                 → not microservices yet: a distributed monolith\n\nModular monolith in Spring: one deployable, modules with enforced boundaries\ncom.shop.orders     (api + internal)\ncom.shop.payments   (api + internal)\ncom.shop.catalog    (api + internal)   // Spring Modulith verifies no module touches another's internals",
+     "pitfalls": [
+      "Starting a new product with 20 microservices.",
+      "Splitting by technical layer (a 'database service', an 'API service').",
+      "Services that share one database schema."
+     ],
+     "quiz": [
+      {
+       "q": "What is a distributed monolith?",
+       "right": "Services that must be deployed together or share data, so you pay network costs without independence",
+       "wrong": [
+        "A monolith on many servers",
+        "A cluster of databases",
+        "A microservice with one endpoint"
+       ],
+       "why": "Independence is the point of splitting."
+      },
+      {
+       "q": "Main benefit microservices are best at delivering?",
+       "right": "Independent deployment and autonomy for many teams",
+       "wrong": [
+        "Lower total complexity",
+        "Faster in-process calls",
+        "Fewer servers"
+       ],
+       "why": "They solve organisational scaling more than technical speed."
+      }
+     ],
+     "lang": "text"
+    },
+    {
+     "id": "ms-boundaries",
+     "title": "Finding service boundaries (DDD)",
+     "simple": "Dividing a company into departments by what they do (sales, warehouse, billing) rather than by what furniture they use. Each department has its own language: 'order' means something slightly different to sales and to the warehouse.",
+     "pro": "Domain-Driven Design helps find boundaries: identify subdomains and bounded contexts, each with its own model and ubiquitous language. A service should own one bounded context (or part of one), with high cohesion inside and loose coupling outside. Event storming workshops map business events to discover these seams.",
+     "inside": [
+      "The same word (Customer, Product) has different meanings and attributes in different contexts; forcing one shared model couples everything.",
+      "Good boundaries minimise chatty cross-service calls for common use cases; if every request touches five services synchronously, the seams are wrong.",
+      "Aggregates define consistency boundaries inside a service: invariants are enforced within one aggregate in one transaction.",
+      "Context maps describe relationships between contexts: customer/supplier, conformist, anti-corruption layer, shared kernel.",
+      "Split when a boundary is stable; merging two services later is painful, so it's fine to wait."
+     ],
+     "code": "Event storming output (simplified)\n──────────────────────────────────\nCatalog     : ProductListed, PriceChanged\nOrdering    : OrderPlaced, OrderCancelled\nPayments    : PaymentAuthorised, PaymentFailed, RefundIssued\nShipping    : ShipmentCreated, ParcelDelivered\n\nSame word, different models\nOrdering.Product  = { sku, name, unitPrice at purchase }\nShipping.Product  = { sku, weightGrams, dimensions, hazardous }\nCatalog.Product   = { sku, description, images, categories, current price }",
+     "pitfalls": [
+      "One canonical 'Customer' model shared by every service.",
+      "Boundaries drawn around database tables.",
+      "Splitting before the domain is understood."
+     ],
+     "quiz": [
+      {
+       "q": "What does a bounded context provide?",
+       "right": "A boundary inside which one model and language are consistent",
+       "wrong": [
+        "A network boundary only",
+        "A shared database",
+        "A UI component"
+       ],
+       "why": "Different contexts can model the same thing differently."
+      },
+      {
+       "q": "A use case needs synchronous calls across five services. This suggests…",
+       "right": "The service boundaries may be wrong",
+       "wrong": [
+        "Add more threads",
+        "Use bigger servers",
+        "It's always fine"
+       ],
+       "why": "Cohesive capabilities should live together."
+      }
+     ],
+     "lang": "text"
+    },
+    {
+     "id": "ms-strangler",
+     "title": "Migrating from a monolith: the strangler fig",
+     "simple": "A strangler fig grows around an old tree, branch by branch, until the new tree stands on its own. You replace a system piece by piece while it keeps working, never in one big-bang switch.",
+     "pro": "The strangler fig pattern migrates incrementally: put a facade (gateway or proxy) in front of the monolith, route one capability at a time to a new service, and retire the old code path. Anti-corruption layers translate between the old and new models; data is migrated or synchronised (CDC) per capability.",
+     "inside": [
+      "Start with a capability that's valuable, loosely coupled and has clear data ownership (notifications, search, pricing).",
+      "Routing at the edge (by path or feature flag) lets you shift traffic gradually and roll back instantly.",
+      "During migration, data may live in both places: use CDC or events to keep the new store in sync until the old path is retired.",
+      "Branch by abstraction inside the monolith (an interface with old and new implementations) allows the switch without long-lived branches.",
+      "Big-bang rewrites usually take far longer than planned and freeze the business; incremental migration delivers value along the way."
+     ],
+     "code": "Step 1   client ─▶ gateway ─▶ monolith (everything)\nStep 2   client ─▶ gateway ─┬▶ notification-service   (/notifications/**)\n                             └▶ monolith                (everything else)\nStep 3   more routes move; monolith shrinks\nStep 4   monolith retired (or stays as a small core)\n\n# gateway route flip with a canary\n/api/search/**  → search-service (10% of traffic) | monolith (90%)",
+     "pitfalls": [
+      "Big-bang rewrites.",
+      "New services that still read the monolith's tables directly.",
+      "Migrating without a way to roll traffic back."
+     ],
+     "quiz": [
+      {
+       "q": "Core idea of the strangler fig pattern?",
+       "right": "Replace a system incrementally behind a routing facade",
+       "wrong": [
+        "Rewrite everything at once",
+        "Copy the database nightly",
+        "Freeze features until done"
+       ],
+       "why": "Value arrives piece by piece, with rollback."
+      },
+      {
+       "q": "What does an anti-corruption layer do?",
+       "right": "Translates between the legacy model and the new service's model",
+       "wrong": [
+        "Encrypts traffic",
+        "Deletes old data",
+        "Speeds up queries"
+       ],
+       "why": "It stops the old model leaking into the new design."
+      }
+     ],
+     "lang": "text"
+    }
+   ]
+  },
+  {
+   "id": "ms-comms",
+   "level": "INTERMEDIATE",
+   "title": "Communication",
+   "emoji": "📡",
+   "blurb": "Sync vs async, API composition, discovery and gateways.",
+   "topics": [
+    {
+     "id": "ms-sync-async",
+     "title": "Synchronous vs asynchronous communication",
+     "simple": "A phone call (synchronous): both people must be available, and you wait for the answer. A letter (asynchronous): you post it and carry on; the other person replies when they can, even if they were busy when it arrived.",
+     "pro": "Synchronous calls (REST, gRPC) are simple and give immediate answers but couple availability and latency: if a downstream service is slow or down, so are you. Asynchronous messaging (events, commands over Kafka or queues) decouples services in time, absorbs load spikes and enables fan-out, at the cost of eventual consistency and harder debugging.",
+     "inside": [
+      "Availability multiplies in a synchronous chain: five services at 99.9% each give at most ~99.5% end to end.",
+      "Latency adds up along a call chain; parallelise independent calls and set deadlines that propagate.",
+      "Use sync for queries that need an answer now (price, stock check before payment); async for notifications, propagating changes and long-running work.",
+      "Events ('OrderPlaced') announce facts and let any number of consumers react; commands ('ShipOrder') ask one service to do something.",
+      "Async systems need idempotent consumers, correlation ids and clear ownership of each event type."
+     ],
+     "code": "Synchronous chain                     Event-driven\n─────────────────                     ────────────\ncheckout ─▶ payment ─▶ fraud           checkout ──▶ [OrderPlaced] ──┬─▶ payment\n   (waits; fails if any is down)                                    ├─▶ inventory\n                                                                     └─▶ email\n\nAvailability of a sync chain: 0.999 × 0.999 × 0.999 × 0.999 × 0.999 ≈ 0.995\n(about 3.6 hours of downtime a month instead of 43 minutes)",
+     "pitfalls": [
+      "Long synchronous call chains for every request.",
+      "Events for things that need an immediate answer.",
+      "Async without correlation ids or idempotency."
+     ],
+     "quiz": [
+      {
+       "q": "Five services each 99.9% available in a synchronous chain give roughly…",
+       "right": "99.5% availability",
+       "wrong": [
+        "99.9%",
+        "99.99%",
+        "95%"
+       ],
+       "why": "Availabilities multiply."
+      },
+      {
+       "q": "What's the difference between an event and a command?",
+       "right": "An event states a fact; a command asks a specific service to act",
+       "wrong": [
+        "Events are synchronous",
+        "Commands are broadcast to everyone",
+        "There is none"
+       ],
+       "why": "Many consumers can react to an event."
+      }
+     ],
+     "lang": "text"
+    },
+    {
+     "id": "ms-discovery",
+     "title": "Service discovery, load balancing and gateways",
+     "simple": "A company phone directory that updates itself as people move desks, plus a receptionist at the front door who forwards visitors to the right person.",
+     "pro": "Services find each other through service discovery: DNS-based in Kubernetes (Service names), or registries (Consul, Eureka). Load balancing happens server-side (a load balancer or Kubernetes Service) or client-side (the caller picks an instance). An API gateway handles north-south traffic from clients; a service mesh can manage east-west traffic between services.",
+     "inside": [
+      "In Kubernetes, http://orders.shop.svc.cluster.local resolves to a stable virtual IP that kube-proxy load-balances across ready pods.",
+      "Readiness probes decide which pods receive traffic; a pod that isn't ready is removed from the Service endpoints.",
+      "Client-side load balancing (Spring Cloud LoadBalancer, gRPC) is needed for HTTP/2 or gRPC because one long-lived connection would otherwise pin all traffic to one pod.",
+      "A service mesh (Istio, Linkerd) adds mTLS, retries, timeouts and traffic splitting through sidecars or ambient proxies, without changing app code.",
+      "The gateway is the place for edge concerns (auth, rate limits); the mesh for internal concerns (mTLS, traffic policies)."
+     ],
+     "code": "# Kubernetes Service: stable name + load balancing across ready pods\napiVersion: v1\nkind: Service\nmetadata: { name: orders, namespace: shop }\nspec:\n  selector: { app: orders }\n  ports: [ { port: 80, targetPort: 8080 } ]\n\n# callers simply use the DNS name\nhttp://orders.shop.svc.cluster.local/orders/42\n\n# Istio: send 10% of traffic to v2\nroute:\n  - destination: { host: orders, subset: v1 }  weight: 90\n  - destination: { host: orders, subset: v2 }  weight: 10",
+     "pitfalls": [
+      "Hard-coded IP addresses.",
+      "gRPC behind a plain L4 load balancer (all traffic to one pod).",
+      "No readiness probes, so traffic hits pods that are still starting."
+     ],
+     "quiz": [
+      {
+       "q": "How do services usually find each other in Kubernetes?",
+       "right": "DNS names of Kubernetes Services",
+       "wrong": [
+        "Hard-coded IPs",
+        "Broadcast messages",
+        "A shared database table"
+       ],
+       "why": "The Service gives a stable name and virtual IP."
+      },
+      {
+       "q": "Why does gRPC often need client-side or L7 load balancing?",
+       "right": "Long-lived HTTP/2 connections would pin traffic to one pod",
+       "wrong": [
+        "gRPC can't use DNS",
+        "It's encrypted",
+        "It doesn't support load balancing at all"
+       ],
+       "why": "Balancing must happen per request, not per connection."
+      }
+     ],
+     "lang": "yaml"
+    },
+    {
+     "id": "ms-composition",
+     "title": "API composition and BFF",
+     "simple": "A personal shopper who visits several stalls for you and brings back one bag with everything for tonight's dinner, instead of you queuing at every stall.",
+     "pro": "When a screen needs data from several services, an API composer (often a Backend-for-Frontend or the gateway) calls them in parallel and merges the results. For heavy cross-service queries, CQRS read models (a dedicated view built from events) avoid runtime fan-out entirely.",
+     "inside": [
+      "Fan-out calls should run in parallel with a shared deadline; the slowest dependency sets the response time.",
+      "Decide what's essential vs optional: if recommendations time out, still render the page without them (graceful degradation).",
+      "Composition at runtime can't do efficient cross-service joins or sorting over large sets; that's a sign you need a read model.",
+      "Each BFF belongs to the team building that client, so it can evolve with the UI.",
+      "GraphQL federation is another composition approach: each service owns part of a unified schema."
+     ],
+     "code": "// BFF: one call per screen, dependencies in parallel, optional parts degrade\nCompletableFuture<Profile> profile = supplyAsync(() -> users.profile(id), exec);\nCompletableFuture<List<Order>> orders = supplyAsync(() -> ordersApi.recent(id), exec);\nCompletableFuture<List<Product>> recs = supplyAsync(() -> recommendations.forUser(id), exec)\n        .completeOnTimeout(List.of(), 150, TimeUnit.MILLISECONDS);     // optional\n\nHomeScreen screen = profile.thenCombine(orders, HomeScreen::new)\n        .thenCombine(recs, HomeScreen::withRecommendations)\n        .orTimeout(800, TimeUnit.MILLISECONDS)\n        .join();",
+     "pitfalls": [
+      "Sequential calls that could run in parallel.",
+      "Failing the whole page because an optional widget timed out.",
+      "Runtime joins of large datasets across services."
+     ],
+     "quiz": [
+      {
+       "q": "What determines a parallel fan-out's response time?",
+       "right": "The slowest required dependency",
+       "wrong": [
+        "The fastest one",
+        "The sum of all calls",
+        "The number of services"
+       ],
+       "why": "Parallel calls overlap."
+      },
+      {
+       "q": "When should you build a read model instead of composing at runtime?",
+       "right": "When queries need joins, sorting or filtering across large data from many services",
+       "wrong": [
+        "Always",
+        "Never",
+        "Only for writes"
+       ],
+       "why": "Runtime composition can't do that efficiently."
+      }
+     ],
+     "lang": "java"
+    }
+   ]
+  },
+  {
+   "id": "ms-data",
+   "level": "INTERMEDIATE",
+   "title": "Data in microservices",
+   "emoji": "🗃️",
+   "blurb": "Database per service, sagas, CQRS and event sourcing.",
+   "topics": [
+    {
+     "id": "ms-db-per-service",
+     "title": "Database per service",
+     "simple": "Each department keeps its own filing cabinets and only lets others see what it publishes in the newsletter. Nobody walks into another department and rewrites its files.",
+     "pro": "Each service owns its data and schema; other services access it only through the service's API or events. This keeps services independently deployable and lets each choose fitting storage. The trade-offs: no cross-service joins or ACID transactions, so consistency becomes eventual and queries need composition or read models.",
+     "inside": [
+      "A shared database couples services at the schema level: one team's migration can break another's queries, and deployments must be coordinated.",
+      "Separate schemas on a shared database server are fine for cost, as long as no service touches another's schema.",
+      "Data needed by other services is shared through events (OrderPaid) or APIs; consumers may keep local copies of what they need.",
+      "Reference data (countries, currencies) can be replicated to services that need it.",
+      "Reporting across services usually goes to a data warehouse or lake fed by events or CDC, not live cross-database queries."
+     ],
+     "code": "Allowed\n───────\npayments-service ──(REST: GET /orders/42)──▶ orders-service ──▶ orders DB\npayments-service ◀──(event: OrderPlaced)──── orders-service\n\nNot allowed\n───────────\npayments-service ──(SELECT * FROM orders.orders)──▶ orders DB     ✗ couples schemas\n\nLocal copy of what payments needs\npayments DB: order_snapshot(order_id, customer_id, amount_minor, currency)  // updated from events",
+     "pitfalls": [
+      "Services reading each other's tables 'just for one report'.",
+      "One giant shared schema for all services.",
+      "Cross-service joins at runtime for every request."
+     ],
+     "quiz": [
+      {
+       "q": "How should payments get order details?",
+       "right": "Through the orders service's API or events",
+       "wrong": [
+        "Query the orders table directly",
+        "Share the same entity classes",
+        "Copy the database nightly"
+       ],
+       "why": "Data stays owned by its service."
+      },
+      {
+       "q": "Where do cross-service reports usually come from?",
+       "right": "A warehouse fed by events or CDC",
+       "wrong": [
+        "Live joins across service databases",
+        "The API gateway",
+        "Log files"
+       ],
+       "why": "Analytics shouldn't couple live services."
+      }
+     ],
+     "lang": "text"
+    },
+    {
+     "id": "ms-saga",
+     "title": "Sagas: transactions across services",
+     "simple": "Booking a holiday: flight, hotel, car. If the car can't be booked, you don't magically undo the universe; you cancel the hotel and flight bookings you made. A saga is the plan of bookings plus the cancellation for each step.",
+     "pro": "A saga is a sequence of local transactions, one per service, each publishing an event or reply that triggers the next. If a step fails, compensating transactions undo the earlier steps semantically (refund, release stock). Choreography: services react to each other's events. Orchestration: a coordinator tells each service what to do next.",
+     "inside": [
+      "There's no isolation between steps: other requests can see intermediate states (stock reserved but payment not yet taken), so design states explicitly (PENDING, CONFIRMED).",
+      "Compensations aren't rollbacks: you can't unsend an email; you send a correction. Order steps so irreversible ones come last.",
+      "Choreography is simple for 2–3 steps but hard to follow as it grows; orchestration (a state machine, Temporal, Camunda) makes the flow explicit and observable.",
+      "Every step and compensation must be idempotent and retryable, because messages are delivered at least once.",
+      "Use the outbox pattern in each service so local state changes and published messages stay consistent."
+     ],
+     "code": "Orchestrated order saga\n───────────────────────\n1. orders:    create order (PENDING)\n2. inventory: reserve stock            ── fails? → cancel order\n3. payments:  charge card              ── fails? → release stock → cancel order\n4. orders:    mark CONFIRMED\n5. shipping:  create shipment          (irreversible steps last)\n\n// orchestrator step (e.g. a Temporal workflow)\nvoid placeOrder(Order o) {\n    orders.create(o);\n    try {\n        inventory.reserve(o);\n        try { payments.charge(o); }\n        catch (PaymentFailed e) { inventory.release(o); throw e; }\n        orders.confirm(o);\n    } catch (Exception e) { orders.cancel(o); }\n}",
+     "pitfalls": [
+      "Two-phase commit across microservices.",
+      "Compensations that aren't idempotent.",
+      "Irreversible steps (emails, shipping) early in the saga."
+     ],
+     "quiz": [
+      {
+       "q": "How does a saga undo a completed step?",
+       "right": "With a compensating transaction such as a refund",
+       "wrong": [
+        "A database rollback across services",
+        "Deleting the event",
+        "It can't"
+       ],
+       "why": "Compensation is semantic, not a rollback."
+      },
+      {
+       "q": "Orchestration vs choreography: what does orchestration add?",
+       "right": "An explicit coordinator that makes the flow visible",
+       "wrong": [
+        "Faster messages",
+        "Shared databases",
+        "No need for idempotency"
+       ],
+       "why": "Choreography spreads the flow across services."
+      }
+     ],
+     "lang": "text"
+    },
+    {
+     "id": "ms-cqrs",
+     "title": "CQRS and read models",
+     "simple": "A restaurant keeps the kitchen order system (writes) separate from the menu board (reads). The board is redrawn whenever dishes change; customers read the board, never the kitchen tickets.",
+     "pro": "Command Query Responsibility Segregation separates the write model (commands that change state, enforcing invariants) from read models optimised for queries. Read models are updated from events and can be denormalised, stored in different databases (Elasticsearch, Redis, a SQL view) and shaped per screen.",
+     "inside": [
+      "Read models are eventually consistent: a user may not see their own change immediately unless you handle it (return the new state from the command, or read from the write side briefly).",
+      "Read models can be rebuilt from events or source data, which makes changing a query shape cheap.",
+      "CQRS solves cross-service queries: a search service consumes events from catalog, pricing and inventory into one index.",
+      "It adds moving parts; use it where reads and writes genuinely differ, not for every CRUD screen.",
+      "CQRS doesn't require event sourcing, though they combine naturally."
+     ],
+     "code": "Write side (orders-service)            Read side (order-history-service)\n───────────────────────────            ──────────────────────────────────\nPOST /orders  ─▶ validate, save         consume OrderPlaced, OrderShipped,\n             ─▶ publish OrderPlaced      PaymentRefunded, ProductRenamed\n                                         ─▶ upsert a denormalised document per order\n                                         GET /me/orders  (fast, one query, any shape)\n\nElasticsearch document\n{ \"orderId\": \"ord_1001\", \"status\": \"SHIPPED\", \"customerName\": \"Asha\",\n  \"items\": [ { \"sku\": \"pen-blue\", \"name\": \"Blue pen\" } ], \"totalMinor\": 3998 }",
+     "pitfalls": [
+      "CQRS for simple CRUD.",
+      "Ignoring read-your-own-write expectations.",
+      "No way to rebuild a corrupted read model."
+     ],
+     "quiz": [
+      {
+       "q": "How are CQRS read models typically kept up to date?",
+       "right": "By consuming events from the write side",
+       "wrong": [
+        "By sharing the write database",
+        "By nightly manual exports",
+        "They're never updated"
+       ],
+       "why": "Projections apply each event."
+      },
+      {
+       "q": "What's the main trade-off of CQRS?",
+       "right": "Eventual consistency and more moving parts",
+       "wrong": [
+        "Slower reads",
+        "No support for searches",
+        "It requires one database"
+       ],
+       "why": "Reads may briefly lag writes."
+      }
+     ],
+     "lang": "text"
+    },
+    {
+     "id": "ms-event-sourcing",
+     "title": "Event sourcing",
+     "simple": "A bank statement instead of just a balance: the balance is calculated from every deposit and withdrawal. You can always see how you got here, and recalculate if a rule changes.",
+     "pro": "Event sourcing stores the sequence of domain events (MoneyDeposited, MoneyWithdrawn) as the source of truth instead of current state. State is rebuilt by replaying events (with snapshots for speed). It gives a perfect audit trail and temporal queries, but adds complexity: event versioning, projections and eventual consistency.",
+     "inside": [
+      "Appending events with an expected version (optimistic concurrency) prevents two writers from making conflicting decisions on the same stream.",
+      "Snapshots store state every N events so loading an aggregate doesn't replay its whole history.",
+      "Events are immutable forever: schema changes need upcasting (transforming old events on read) or new event versions.",
+      "Projections build read models from the event store; rebuilding one means replaying events into a new projection.",
+      "Great fit: ledgers, audit-heavy domains, workflows. Poor fit: simple CRUD where history has no business value."
+     ],
+     "code": "Stream: account-42\n  v1 AccountOpened      { owner: \"asha\" }\n  v2 MoneyDeposited     { amountMinor: 50000 }\n  v3 MoneyWithdrawn     { amountMinor: 12000 }\n  v4 MoneyDeposited     { amountMinor: 3000 }\n  → current balance = 41,000 (computed, not stored)\n\n// append with optimistic concurrency\neventStore.append(\"account-42\", expectedVersion = 4, new MoneyWithdrawn(5000));   // fails if v5 already exists\n\n// rebuild state\nAccount a = new Account();\nfor (Event e : eventStore.read(\"account-42\")) a.apply(e);",
+     "pitfalls": [
+      "Event sourcing a simple CRUD app.",
+      "Editing or deleting past events.",
+      "No plan for event schema evolution."
+     ],
+     "quiz": [
+      {
+       "q": "In event sourcing, what's the source of truth?",
+       "right": "The sequence of events",
+       "wrong": [
+        "The latest row",
+        "The read model",
+        "The cache"
+       ],
+       "why": "State is derived by replaying events."
+      },
+      {
+       "q": "What are snapshots for?",
+       "right": "Avoiding a full replay when loading long-lived aggregates",
+       "wrong": [
+        "Backups",
+        "Deleting old events",
+        "Encrypting events"
+       ],
+       "why": "Load the snapshot, then replay later events."
+      }
+     ],
+     "lang": "text"
+    }
+   ]
+  },
+  {
+   "id": "ms-resilience",
+   "level": "ADVANCED",
+   "title": "Resilience",
+   "emoji": "🛡️",
+   "blurb": "Timeouts, retries, circuit breakers, bulkheads and graceful degradation.",
+   "topics": [
+    {
+     "id": "ms-timeouts",
+     "title": "Timeouts and deadline propagation",
+     "simple": "Telling a friend 'if you're not at the café by 6, I'll leave', and telling them how much time you have left so they don't start a long errand on the way.",
+     "pro": "Every remote call needs a timeout; without one, a slow dependency ties up threads and connections until everything stalls. Set timeouts from latency percentiles (a bit above p99), keep total budgets in mind, and propagate deadlines downstream (gRPC does this natively) so services stop working on requests the caller has given up on.",
+     "inside": [
+      "Timeouts should shrink down the call chain: if the edge allows 2 s, inner calls get less, never more.",
+      "A timeout is a failure the caller must handle: retry (if idempotent), fall back, or report clearly.",
+      "Connection-pool acquisition needs its own short timeout, or requests queue invisibly.",
+      "Work started after the caller's deadline has passed is wasted; check the remaining budget before expensive steps.",
+      "Default timeouts of many clients are infinite or very long; always set them explicitly."
+     ],
+     "code": "Edge budget: 2000 ms\n  checkout-bff        uses ≤ 1800 ms\n    ├─ pricing         timeout 300 ms\n    ├─ inventory       timeout 300 ms   (parallel with pricing)\n    └─ payments        timeout 1000 ms\n\n// gRPC: the deadline travels with the call\nstub.withDeadlineAfter(remainingMillis(), TimeUnit.MILLISECONDS).reserve(req);\n\n# Spring RestClient / HikariCP\nread timeout: 300ms, connect timeout: 100ms\nspring.datasource.hikari.connection-timeout: 250",
+     "pitfalls": [
+      "No timeouts (the default in many clients).",
+      "Inner timeouts longer than the outer one.",
+      "Timeouts not handled as a distinct failure."
+     ],
+     "quiz": [
+      {
+       "q": "How should timeouts relate along a call chain?",
+       "right": "Inner calls get shorter timeouts than their caller's budget",
+       "wrong": [
+        "Inner calls get longer ones",
+        "All the same",
+        "Only the edge needs one"
+       ],
+       "why": "Otherwise work continues after the caller gave up."
+      },
+      {
+       "q": "What does deadline propagation achieve?",
+       "right": "Downstream services stop work the caller no longer needs",
+       "wrong": [
+        "Faster networks",
+        "Encryption",
+        "Higher retries"
+       ],
+       "why": "The remaining time travels with the request."
+      }
+     ],
+     "lang": "text"
+    },
+    {
+     "id": "ms-retries",
+     "title": "Retries, back-off and idempotency",
+     "simple": "If a shop's line is busy, you call back in a minute, then in five, rather than redialling every second, and you make sure the order says 'order #77' so calling twice doesn't buy two sofas.",
+     "pro": "Retry transient failures (timeouts, 503, connection resets) with exponential back-off and jitter, limited attempts and an overall budget. Retry only idempotent operations, or make them idempotent with idempotency keys. Retry at one layer, not every layer, to avoid retry storms.",
+     "inside": [
+      "Retries at three layers with three attempts each turn one request into up to 27 calls during an outage.",
+      "Full jitter (sleep random(0, base × 2^attempt)) prevents synchronised retry waves from many clients.",
+      "Retry budgets (e.g. retries ≤ 10% of requests) keep retries from doubling load when a dependency is struggling.",
+      "Honour Retry-After from 429 and 503 responses: the server is telling you exactly how long to wait.",
+      "Hedged requests (send a second request after the p95 latency) cut tail latency for idempotent reads, at a small extra cost."
+     ],
+     "code": "attempt 1 ── fail ── sleep random(0, 100 ms)\nattempt 2 ── fail ── sleep random(0, 200 ms)\nattempt 3 ── fail ── sleep random(0, 400 ms)\nattempt 4 ── give up, surface the error (or fall back)\n\n# Resilience4j\nresilience4j.retry.instances.inventory:\n  max-attempts: 3\n  wait-duration: 100ms\n  enable-exponential-backoff: true\n  enable-randomized-wait: true\n  retry-exceptions: [java.io.IOException, java.util.concurrent.TimeoutException]\n  ignore-exceptions: [com.shop.ValidationException]",
+     "pitfalls": [
+      "Retrying non-idempotent calls without idempotency keys.",
+      "Retries at every layer.",
+      "Fixed, synchronised retry intervals."
+     ],
+     "quiz": [
+      {
+       "q": "Why add jitter to back-off?",
+       "right": "So many clients don't retry at the same moment",
+       "wrong": [
+        "To make retries faster",
+        "To encrypt requests",
+        "It's required by HTTP"
+       ],
+       "why": "Synchronised retries create load spikes."
+      },
+      {
+       "q": "Three layers each retrying 3 times can turn one request into…",
+       "right": "Up to 27 calls",
+       "wrong": [
+        "3 calls",
+        "9 calls",
+        "1 call"
+       ],
+       "why": "Retries multiply across layers."
+      }
+     ],
+     "lang": "text"
+    },
+    {
+     "id": "ms-breakers",
+     "title": "Circuit breakers and bulkheads",
+     "simple": "A fuse that trips when a faulty appliance keeps shorting, protecting the house; and watertight compartments in a ship, so one leak floods one compartment, not the whole hull.",
+     "pro": "A circuit breaker stops calling a failing dependency once its error rate or slow-call rate crosses a threshold, failing fast (or falling back) and probing periodically to see if it has recovered. Bulkheads isolate resources (thread pools, semaphores, connection pools) per dependency, so one slow dependency can't consume everything.",
+     "inside": [
+      "Breaker states: closed (normal), open (reject immediately), half-open (allow a few trial calls).",
+      "Slow-call thresholds matter as much as errors: a dependency answering in 30 s is worse than one failing in 5 ms.",
+      "Bulkhead sizing: limit concurrent calls per dependency to what it can serve; excess requests fail fast instead of queuing.",
+      "Fallbacks should be explicit and visible: cached data, defaults, or a clear 'temporarily unavailable'.",
+      "Breakers need metrics and alerts; an open breaker is an incident signal, not a silent fix."
+     ],
+     "code": "resilience4j:\n  circuitbreaker.instances.recommendations:\n    sliding-window-size: 50\n    failure-rate-threshold: 50\n    slow-call-duration-threshold: 500ms\n    slow-call-rate-threshold: 50\n    wait-duration-in-open-state: 20s\n    permitted-number-of-calls-in-half-open-state: 5\n  bulkhead.instances.recommendations:\n    max-concurrent-calls: 20\n    max-wait-duration: 0       # fail fast when full\n\n@CircuitBreaker(name = \"recommendations\", fallbackMethod = \"popular\")\n@Bulkhead(name = \"recommendations\")\nList<Product> recommend(String userId) { return recsApi.forUser(userId); }\nList<Product> popular(String userId, Throwable t) { return cache.popularProducts(); }",
+     "pitfalls": [
+      "Breakers that only count errors, not slow calls.",
+      "One shared thread pool for every dependency.",
+      "Silent fallbacks nobody monitors."
+     ],
+     "quiz": [
+      {
+       "q": "What does a bulkhead prevent?",
+       "right": "One slow dependency consuming all threads or connections",
+       "wrong": [
+        "Data loss",
+        "Schema conflicts",
+        "Slow databases"
+       ],
+       "why": "Resources are isolated per dependency."
+      },
+      {
+       "q": "What does a half-open breaker do?",
+       "right": "Lets a few trial calls through to test recovery",
+       "wrong": [
+        "Rejects everything",
+        "Allows all traffic",
+        "Restarts the service"
+       ],
+       "why": "Success closes it; failure opens it again."
+      }
+     ],
+     "lang": "yaml"
+    },
+    {
+     "id": "ms-degrade",
+     "title": "Graceful degradation and load shedding",
+     "simple": "During a storm, a supermarket keeps the essentials aisle open and closes the café. Customers still get milk, even if they can't get a latte.",
+     "pro": "Design services to keep core functions working when parts fail: optional features degrade (no recommendations, cached prices), and under overload the service sheds low-priority work early (429/503) rather than slowing everything down. Priorities, admission control and feature kill switches make this deliberate.",
+     "inside": [
+      "Rejecting excess requests early keeps latency good for the requests you accept; accepting everything makes every request slow and timeouts cascade.",
+      "Classify traffic: checkout and login above browsing, browsing above batch jobs and crawlers.",
+      "Adaptive concurrency limits (like TCP congestion control) adjust the in-flight limit based on observed latency.",
+      "Kill switches (feature flags) let operators turn off expensive features instantly during incidents.",
+      "Test degradation with chaos experiments: kill a dependency in staging and check the page still renders."
+     ],
+     "code": "Degradation plan: product page\n──────────────────────────────\nDependency down        → behaviour\nrecommendations        → hide the carousel\nreviews                → show cached rating, hide text\npricing                → show last cached price + 'price confirmed at checkout'\ninventory              → allow add-to-cart, check stock at checkout\ncatalog (core)         → error page (can't degrade)\n\n# shed lowest-priority traffic first under overload\nif (inflight > limit && request.priority() == LOW) return Response.status(503).header(\"Retry-After\", \"5\").build();",
+     "pitfalls": [
+      "Every feature treated as equally critical.",
+      "Accepting all traffic until everything times out.",
+      "Degradation paths never tested."
+     ],
+     "quiz": [
+      {
+       "q": "Why shed load early under overload?",
+       "right": "To keep accepted requests fast instead of making all of them slow",
+       "wrong": [
+        "To save logs",
+        "To reduce code size",
+        "Because 503 is cheaper to log"
+       ],
+       "why": "Queues just turn overload into timeouts."
+      },
+      {
+       "q": "Which feature should degrade first on a product page?",
+       "right": "Optional extras like recommendations",
+       "wrong": [
+        "The product details",
+        "Checkout",
+        "Login"
+       ],
+       "why": "Protect the core flow."
+      }
+     ],
+     "lang": "text"
+    }
+   ]
+  },
+  {
+   "id": "ms-operate",
+   "level": "EXPERT",
+   "title": "Operating microservices",
+   "emoji": "🏭",
+   "blurb": "Observability, deployment, contracts, security and platform thinking.",
+   "topics": [
+    {
+     "id": "ms-observability",
+     "title": "Distributed tracing, logs and metrics",
+     "simple": "Following a parcel's tracking number through every depot: you see where it waited, which depot was slow, and every depot's notes mention the same number.",
+     "pro": "In microservices one request crosses many services, so you need correlation: distributed tracing (OpenTelemetry, W3C traceparent) records spans per service; structured logs include trace ids; metrics follow RED (rate, errors, duration) per service and USE (utilisation, saturation, errors) per resource. SLOs on user journeys tell you when to act.",
+     "inside": [
+      "A trace is a tree of spans; each span records service, operation, timing and attributes, linked by trace and parent span ids passed in headers.",
+      "Async boundaries (Kafka) need trace context in message headers to keep traces connected.",
+      "Sampling controls cost: head sampling decides at the start; tail sampling in the OpenTelemetry Collector can keep all slow or failed traces.",
+      "Exemplars link a metric spike to example traces; logs with trace ids link traces to detailed events.",
+      "Alert on symptoms users feel (SLO burn rate on checkout latency and errors), not on every CPU blip."
+     ],
+     "code": "checkout trace 4bf92f35…  total 812 ms\n├─ bff        GET /checkout              812 ms\n│  ├─ pricing     POST /quote             95 ms\n│  ├─ inventory   POST /reserve           120 ms\n│  └─ payments    POST /charge            560 ms   ← slowest\n│     └─ gateway  POST /v1/charges        510 ms\n\n# log line carrying the trace\n{\"ts\":\"2026-12-23T15:20:01Z\",\"level\":\"WARN\",\"service\":\"payments\",\"traceId\":\"4bf92f35...\",\"msg\":\"gateway slow\",\"ms\":510}\n\n# RED metrics per service\nhttp_server_requests_seconds_count / _sum / _bucket{service=\"payments\",status=\"5xx\"}",
+     "pitfalls": [
+      "Logs without trace ids.",
+      "Losing trace context across message queues.",
+      "Alerting on resource metrics instead of user-facing SLOs."
+     ],
+     "quiz": [
+      {
+       "q": "What connects a request's spans across services?",
+       "right": "Trace context passed in headers (e.g. traceparent)",
+       "wrong": [
+        "Shared databases",
+        "Log file names",
+        "IP addresses"
+       ],
+       "why": "Each service continues the same trace id."
+      },
+      {
+       "q": "What does RED stand for?",
+       "right": "Rate, Errors, Duration",
+       "wrong": [
+        "Read, Execute, Delete",
+        "Requests, Events, Data",
+        "Redundancy, Elasticity, Durability"
+       ],
+       "why": "Three key metrics for any service."
+      }
+     ],
+     "lang": "text"
+    },
+    {
+     "id": "ms-deploy",
+     "title": "Independent deployment: versioning and contract tests",
+     "simple": "Each stall in the food court renovates on its own schedule. That only works if the shared ordering system keeps accepting the same order slips, or the stalls agree on changes ahead of time.",
+     "pro": "Independent deployment requires backward-compatible APIs and events, consumer-driven contract tests (Pact, Spring Cloud Contract) that verify providers still satisfy consumers, and progressive delivery (canary, blue-green, feature flags) with automated rollback. Each service has its own pipeline and release cadence.",
+     "inside": [
+      "Expand-contract for APIs and events: add new fields or versions, migrate consumers, then remove the old ones.",
+      "Contract tests run in the provider's pipeline against every consumer's published expectations, catching breaks before deploy.",
+      "Canary releases send a small share of traffic to the new version and compare error rates and latency automatically (Argo Rollouts, Flagger).",
+      "Database migrations must be backward compatible with the previous version during rolling deploys.",
+      "If two services must always be deployed together, they're one service (or the contract is wrong)."
+     ],
+     "code": "# consumer test (Pact, in the payments-service repo) publishes a contract:\n#   GET /orders/ord_1001  -> 200 { id, status, totalMinor, currency }\n# provider verification (in orders-service CI) fails if a field is removed or renamed\n\n# Argo Rollouts canary with automatic analysis\nstrategy:\n  canary:\n    steps:\n      - setWeight: 10\n      - analysis: { templates: [ { templateName: error-rate-below-1pct } ] }\n      - setWeight: 50\n      - pause: { duration: 10m }\n      - setWeight: 100",
+     "pitfalls": [
+      "Lock-step releases of many services.",
+      "Breaking API changes without versioning.",
+      "Canary releases nobody watches."
+     ],
+     "quiz": [
+      {
+       "q": "What do consumer-driven contract tests catch?",
+       "right": "A provider change that breaks what a consumer relies on",
+       "wrong": [
+        "Slow queries",
+        "Memory leaks",
+        "UI bugs"
+       ],
+       "why": "They run before the provider deploys."
+      },
+      {
+       "q": "Two services must always deploy together. What does that suggest?",
+       "right": "They're too coupled (maybe one service, or a broken contract)",
+       "wrong": [
+        "Nothing",
+        "They need more replicas",
+        "Use a monorepo"
+       ],
+       "why": "Independent deployability is the goal."
+      }
+     ],
+     "lang": "text"
+    },
+    {
+     "id": "ms-security",
+     "title": "Security between services",
+     "simple": "In an office building, a badge gets you through the front door, but each floor and room checks again. You never assume that anyone already inside the building must be allowed everywhere.",
+     "pro": "Zero-trust between services: authenticate every call (mTLS identities, workload identity), authorise per operation, and propagate the end user's identity (token exchange or signed internal tokens) so services can enforce user-level permissions. Manage secrets centrally, rotate them, and keep the blast radius small.",
+     "inside": [
+      "mTLS (often via a service mesh) gives each workload a certificate identity (SPIFFE IDs) and encrypts internal traffic.",
+      "Don't forward the user's external access token everywhere unchanged; exchange it (OAuth token exchange) for one scoped to the downstream service.",
+      "Authorise at each service: the order service checks that the user owns the order, even if the gateway authenticated them.",
+      "Secrets come from a manager (Vault, cloud secret managers, Kubernetes secrets with encryption at rest), never from images or git.",
+      "Network policies restrict which services may talk to which, limiting lateral movement after a breach."
+     ],
+     "code": "# Kubernetes NetworkPolicy: only checkout may call payments\napiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata: { name: payments-ingress, namespace: shop }\nspec:\n  podSelector: { matchLabels: { app: payments } }\n  ingress:\n    - from: [ { podSelector: { matchLabels: { app: checkout } } } ]\n      ports: [ { port: 8080 } ]\n\n# Istio: require mTLS for every workload in the namespace\napiVersion: security.istio.io/v1\nkind: PeerAuthentication\nmetadata: { name: default, namespace: shop }\nspec: { mtls: { mode: STRICT } }",
+     "pitfalls": [
+      "Trusting all internal traffic.",
+      "Passing the same powerful token through every service.",
+      "Long-lived shared service passwords."
+     ],
+     "quiz": [
+      {
+       "q": "What does zero-trust mean between services?",
+       "right": "Every call is authenticated and authorised, even inside the network",
+       "wrong": [
+        "No authentication inside the cluster",
+        "Only the gateway checks",
+        "Trust based on IP"
+       ],
+       "why": "Being inside isn't a credential."
+      },
+      {
+       "q": "What limits lateral movement after one service is compromised?",
+       "right": "Network policies and least-privilege identities",
+       "wrong": [
+        "Bigger pods",
+        "More logs",
+        "Shared admin accounts"
+       ],
+       "why": "Restrict who can reach whom."
+      }
+     ],
+     "lang": "yaml"
+    },
+    {
+     "id": "ms-platform",
+     "title": "Platform engineering and the cost of many services",
+     "simple": "Running a food court needs shared plumbing, electricity, cleaning and a manager. If every stall had to install its own power line, nobody would have time to cook.",
+     "pro": "Many services multiply operational work: pipelines, dashboards, alerts, security patches, on-call. A platform team provides paved roads (templates, golden paths, an internal developer portal like Backstage, shared CI/CD, observability and runtime) so product teams create and run services consistently with little friction.",
+     "inside": [
+      "A service template (Spring Boot + Dockerfile + pipeline + dashboards + alerts) makes the right way the easy way.",
+      "A service catalogue records owners, dependencies, runbooks and SLOs for every service: essential during incidents.",
+      "Count the cost per service (build minutes, base infrastructure, on-call load); many tiny services can cost more than they're worth.",
+      "Standardise cross-cutting concerns (logging format, tracing, health endpoints, config) so tooling works everywhere.",
+      "Revisit boundaries: merging services that always change together is a healthy move, not a failure."
+     ],
+     "code": "# catalog-info.yaml (Backstage) committed in each service repo\napiVersion: backstage.io/v1alpha1\nkind: Component\nmetadata:\n  name: payments-service\n  annotations:\n    github.com/project-slug: acme/payments-service\n  links:\n    - { url: https://grafana.acme.internal/d/payments, title: Dashboard }\n    - { url: https://runbooks.acme.internal/payments, title: Runbook }\nspec:\n  type: service\n  lifecycle: production\n  owner: team-payments\n  dependsOn: [ component:orders-service, resource:payments-db ]\n  providesApis: [ payments-api ]",
+     "pitfalls": [
+      "Every team building its own pipelines and dashboards from scratch.",
+      "Services with no clear owner.",
+      "Never merging services that turned out to be one capability."
+     ],
+     "quiz": [
+      {
+       "q": "What does a paved road or golden path give teams?",
+       "right": "A standard, easy way to build and run services",
+       "wrong": [
+        "A faster network",
+        "Free cloud credits",
+        "Fewer tests"
+       ],
+       "why": "Consistency reduces operational load."
+      },
+      {
+       "q": "Two services always change and deploy together. A good response?",
+       "right": "Consider merging them",
+       "wrong": [
+        "Split them further",
+        "Add a gateway",
+        "Ignore it"
+       ],
+       "why": "Boundaries should follow real change patterns."
+      }
+     ],
+     "lang": "yaml"
+    }
+   ]
+  }
+ ]
+}

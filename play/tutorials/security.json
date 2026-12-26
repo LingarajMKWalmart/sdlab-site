@@ -1,0 +1,765 @@
+{
+ "format": 1,
+ "version": 1,
+ "chapters": [
+  {
+   "id": "sec-basics",
+   "level": "BEGINNER",
+   "title": "Security foundations",
+   "emoji": "🔑",
+   "blurb": "The CIA triad, authentication vs authorisation, passwords and HTTPS.",
+   "topics": [
+    {
+     "id": "sec-cia",
+     "title": "Confidentiality, integrity, availability",
+     "simple": "A diary with a lock (only you read it), a seal that shows if pages were torn out (nobody changed it), and keeping it where you can always reach it (available when you need it).",
+     "pro": "Security protects three properties: confidentiality (only authorised parties see data), integrity (data isn't altered without detection) and availability (systems work when needed). Every control maps to one or more: encryption for confidentiality, signatures and checksums for integrity, redundancy and rate limiting for availability.",
+     "inside": [
+      "Threats are described by what they attack: a data leak hits confidentiality, tampered prices hit integrity, a DDoS hits availability.",
+      "Defence in depth: several independent layers (network rules, authentication, authorisation, validation, encryption, monitoring) so one failure isn't fatal.",
+      "Least privilege: every user, service and key gets only the permissions it needs, for only as long as needed.",
+      "Secure defaults: the safe choice should be the easy one (deny by default, private by default).",
+      "Security is a property of the whole system, including people and processes, not a feature added at the end."
+     ],
+     "code": "Control                       Protects\n────────────────────────────────────────────────────\nTLS everywhere                confidentiality, integrity in transit\nEncryption at rest (KMS)      confidentiality\nHMAC-signed webhooks          integrity, authenticity\nAudit logs (append-only)      integrity, accountability\nRate limits, multi-AZ         availability\nLeast-privilege IAM           confidentiality, integrity",
+     "pitfalls": [
+      "Focusing only on confidentiality and ignoring integrity and availability.",
+      "One single control everyone relies on.",
+      "Adding security at the end of a project."
+     ],
+     "quiz": [
+      {
+       "q": "A DDoS attack mainly targets which property?",
+       "right": "Availability",
+       "wrong": [
+        "Confidentiality",
+        "Integrity",
+        "Authenticity"
+       ],
+       "why": "It makes the service unusable."
+      },
+      {
+       "q": "What is defence in depth?",
+       "right": "Several independent layers of protection",
+       "wrong": [
+        "One very strong firewall",
+        "Encrypting twice",
+        "Hiding the source code"
+       ],
+       "why": "If one layer fails, others still protect."
+      }
+     ],
+     "lang": "text"
+    },
+    {
+     "id": "sec-authn-authz",
+     "title": "Authentication vs authorisation",
+     "simple": "At an airport, showing your passport proves who you are (authentication); your boarding pass decides which plane and seat you may use (authorisation). Passing passport control doesn't let you into the cockpit.",
+     "pro": "Authentication verifies identity (password, passkey, OTP, certificate, token). Authorisation decides what an authenticated identity may do (roles, permissions, ownership, attributes). Most serious API bugs are authorisation failures: the user is logged in but can access someone else's data.",
+     "inside": [
+      "Broken object level authorisation (BOLA/IDOR): GET /orders/1002 works for any logged-in user unless the server checks ownership.",
+      "Check authorisation on the server for every request and every object, never only by hiding buttons in the UI.",
+      "RBAC (roles) is simple; ABAC (attributes like department, region, owner) and ReBAC (relationships, as in Google Zanzibar / OpenFGA) handle finer rules.",
+      "Multi-factor authentication stops most credential-stuffing attacks; passkeys (WebAuthn) resist phishing entirely.",
+      "Return 404 rather than 403 for objects a user shouldn't know exist."
+     ],
+     "code": "@GetMapping(\"/orders/{id}\")\nOrderView get(@PathVariable String id, @AuthenticationPrincipal Jwt user) {\n    Order o = orders.findById(id).orElseThrow(NotFound::new);\n    if (!o.customerId().equals(user.getSubject()) && !hasRole(user, \"SUPPORT\"))\n        throw new NotFound();          // don't reveal it exists\n    return OrderView.from(o);\n}\n\n// better: scope the query itself to the user\nOptional<Order> findByIdAndCustomerId(String id, String customerId);",
+     "pitfalls": [
+      "Checking only that the user is logged in.",
+      "Authorisation enforced in the frontend only.",
+      "Trusting ids sent by the client without ownership checks."
+     ],
+     "quiz": [
+      {
+       "q": "A logged-in user changes /orders/1001 to /orders/1002 and sees another customer's order. What failed?",
+       "right": "Authorisation (object-level access control)",
+       "wrong": [
+        "Authentication",
+        "Encryption",
+        "Availability"
+       ],
+       "why": "They were authenticated, just not authorised for that object."
+      },
+      {
+       "q": "What makes passkeys resistant to phishing?",
+       "right": "The credential is bound to the real site's origin",
+       "wrong": [
+        "They're longer passwords",
+        "They're sent by SMS",
+        "They expire hourly"
+       ],
+       "why": "A fake site can't use them."
+      }
+     ],
+     "lang": "java"
+    },
+    {
+     "id": "sec-passwords",
+     "title": "Storing passwords and handling logins",
+     "simple": "You never keep a copy of everyone's house keys. You keep a mould that checks whether a key fits, made so that copying a key from the mould takes years.",
+     "pro": "Never store passwords or reversible encryptions of them. Store a slow, salted, adaptive hash: Argon2id, bcrypt or scrypt (PBKDF2 where required). Protect login with rate limiting, breached-password checks, MFA and generic error messages; prefer delegating to an identity provider.",
+     "inside": [
+      "A salt (random per password) makes identical passwords hash differently and defeats precomputed tables.",
+      "Slow hashing (tuned work factor, e.g. bcrypt cost 12) makes offline guessing after a breach expensive; fast hashes like SHA-256 are wrong for passwords.",
+      "Spring Security's DelegatingPasswordEncoder stores the algorithm id ({bcrypt}, {argon2}) so you can upgrade hashes on next login.",
+      "NIST guidance: allow long passphrases, check against breached-password lists, don't force periodic changes or arbitrary composition rules.",
+      "Login errors should not reveal whether the account exists ('invalid email or password')."
+     ],
+     "code": "PasswordEncoder encoder = PasswordEncoderFactories.createDelegatingPasswordEncoder();   // bcrypt by default\nString stored = encoder.encode(rawPassword);\n// {bcrypt}$2a$10$N9qo8uLOickgx2ZMRZoMye...\n\nboolean ok = encoder.matches(attempt, stored);\nif (ok && encoder.upgradeEncoding(stored)) users.updateHash(id, encoder.encode(attempt));   // upgrade cost/algorithm\n\n// never\nString bad = DigestUtils.sha256Hex(rawPassword);        // fast hash, no salt\nString worse = aes.encrypt(rawPassword);                 // reversible",
+     "pitfalls": [
+      "SHA-256 or MD5 for passwords.",
+      "Encrypting passwords so they can be 'recovered'.",
+      "Error messages that reveal whether an email is registered."
+     ],
+     "quiz": [
+      {
+       "q": "Why must password hashing be slow?",
+       "right": "To make guessing millions of passwords after a breach expensive",
+       "wrong": [
+        "To save storage",
+        "To improve login speed",
+        "Because SHA-256 is insecure in general"
+       ],
+       "why": "Speed helps attackers more than users."
+      },
+      {
+       "q": "What does a per-password salt prevent?",
+       "right": "Precomputed (rainbow table) attacks and identical hashes for identical passwords",
+       "wrong": [
+        "Brute force entirely",
+        "Phishing",
+        "SQL injection"
+       ],
+       "why": "Each hash must be cracked separately."
+      }
+     ],
+     "lang": "java"
+    },
+    {
+     "id": "sec-https",
+     "title": "HTTPS everywhere and secure headers",
+     "simple": "Sending letters in sealed, tamper-proof envelopes, and putting a sign on your door telling visitors 'only use the sealed letterbox, never the open one'.",
+     "pro": "Serve everything over HTTPS (TLS 1.2+, preferably 1.3), redirect HTTP, and set security headers: Strict-Transport-Security (HSTS), Content-Security-Policy, X-Content-Type-Options: nosniff, frame-ancestors/X-Frame-Options, Referrer-Policy. Cookies carrying sessions get Secure, HttpOnly and SameSite.",
+     "inside": [
+      "HSTS tells browsers to use HTTPS only for the domain for max-age seconds, preventing downgrade attacks after the first visit (preload lists cover the first visit too).",
+      "Content-Security-Policy restricts where scripts, styles and frames may load from, the strongest defence against XSS impact.",
+      "HttpOnly cookies can't be read by JavaScript; SameSite=Lax/Strict blocks most cross-site request forgery.",
+      "TLS inside the network (service to service) matters too; attackers who get inside shouldn't read traffic.",
+      "Spring Security sets many of these headers by default; check them with tools like securityheaders.com or curl -I."
+     ],
+     "code": "http.headers(h -> h\n    .httpStrictTransportSecurity(hsts -> hsts.includeSubDomains(true).maxAgeInSeconds(31536000))\n    .contentSecurityPolicy(csp -> csp.policyDirectives(\"default-src 'self'; frame-ancestors 'none'; object-src 'none'\"))\n    .referrerPolicy(r -> r.policy(ReferrerPolicyHeaderWriter.ReferrerPolicy.STRICT_ORIGIN_WHEN_CROSS_ORIGIN)));\n\n// session cookie\nResponseCookie.from(\"SESSION\", id).httpOnly(true).secure(true).sameSite(\"Lax\").path(\"/\").build();\n\n// $ curl -sI https://shop.example.com | grep -iE 'strict-transport|content-security|x-content-type'",
+     "pitfalls": [
+      "Mixed content (HTTP resources on HTTPS pages).",
+      "Session cookies readable by JavaScript.",
+      "No HSTS, allowing downgrade attacks."
+     ],
+     "quiz": [
+      {
+       "q": "What does HSTS do?",
+       "right": "Tells browsers to only use HTTPS for the site",
+       "wrong": [
+        "Encrypts the database",
+        "Blocks bots",
+        "Signs cookies"
+       ],
+       "why": "It prevents downgrade to HTTP."
+      },
+      {
+       "q": "Which cookie flag stops JavaScript reading a session cookie?",
+       "right": "HttpOnly",
+       "wrong": [
+        "Secure",
+        "SameSite",
+        "Path"
+       ],
+       "why": "It limits damage from XSS."
+      }
+     ],
+     "lang": "java"
+    }
+   ]
+  },
+  {
+   "id": "sec-owasp",
+   "level": "INTERMEDIATE",
+   "title": "The OWASP Top 10 in practice",
+   "emoji": "🐞",
+   "blurb": "Injection, XSS, broken access control, SSRF and friends.",
+   "topics": [
+    {
+     "id": "sec-injection",
+     "title": "Injection: SQL, command and template",
+     "simple": "Handing a clerk a form where the 'name' box says 'Asha; also give her the safe keys'. A careless clerk reads the whole thing as instructions; a careful one treats everything in the box as just a name.",
+     "pro": "Injection happens when untrusted data is interpreted as code or commands: SQL, NoSQL, OS commands, LDAP, expression languages, templates. The fix is separating code from data: parameterised queries, safe APIs that don't invoke shells, strict allow-lists, and never building queries or commands by concatenation.",
+     "inside": [
+      "PreparedStatement sends the query structure and the values separately, so input can never change the query's meaning.",
+      "ORM methods are safe, but string-built JPQL/HQL or native queries reintroduce injection.",
+      "Runtime.exec with a single string invokes parsing; ProcessBuilder with an argument list avoids shell interpretation.",
+      "Server-side template injection and Spring Expression Language (SpEL) injection occur when user input becomes a template or expression.",
+      "Column names and sort directions can't be parameters: map them through an allow-list."
+     ],
+     "code": "// vulnerable\nString sql = \"SELECT * FROM users WHERE email = '\" + email + \"'\";     // email = ' OR '1'='1\n\n// safe\nUser u = jdbc.sql(\"SELECT * FROM users WHERE email = :email\").param(\"email\", email).query(User.class).optional().orElse(null);\n\n// vulnerable: shell parsing of user input\nRuntime.getRuntime().exec(\"convert \" + fileName + \" out.png\");\n// safe: arguments, no shell\nnew ProcessBuilder(\"convert\", validatedPath.toString(), \"out.png\").start();\n\n// sort columns: allow-list, never raw input\nString col = Map.of(\"price\", \"price_minor\", \"date\", \"created_at\").get(sortParam);",
+     "pitfalls": [
+      "String-concatenated SQL anywhere, including 'internal' tools.",
+      "Passing user input to shells.",
+      "Evaluating user input as SpEL, OGNL or templates."
+     ],
+     "quiz": [
+      {
+       "q": "What fundamentally prevents SQL injection?",
+       "right": "Parameterised queries that keep data separate from code",
+       "wrong": [
+        "Escaping quotes by hand",
+        "Hiding error messages",
+        "Using POST instead of GET"
+       ],
+       "why": "Input can't change the query structure."
+      },
+      {
+       "q": "How do you safely support ?sort=price?",
+       "right": "Map the parameter through an allow-list of columns",
+       "wrong": [
+        "Bind it as a query parameter",
+        "Escape it",
+        "Put it directly in ORDER BY"
+       ],
+       "why": "Identifiers can't be parameterised."
+      }
+     ],
+     "lang": "java"
+    },
+    {
+     "id": "sec-xss",
+     "title": "Cross-site scripting and output encoding",
+     "simple": "Pinning visitors' comments on a public noticeboard. If someone writes their comment as instructions in a language the reading machine obeys, every reader's machine follows them, unless you print comments as plain text.",
+     "pro": "XSS lets attackers run JavaScript in other users' browsers by injecting it into pages: stored (saved and shown to others), reflected (echoed from the request) and DOM-based (client-side code writes untrusted data into the page). Defences: context-aware output encoding (templating engines do this by default), avoiding dangerous sinks (innerHTML), sanitising rich HTML, and a strict Content-Security-Policy.",
+     "inside": [
+      "Thymeleaf's th:text and React's JSX escape by default; th:utext and dangerouslySetInnerHTML don't.",
+      "Encoding depends on context: HTML body, attribute, JavaScript string and URL each need different escaping.",
+      "User-supplied rich text needs an HTML sanitiser (OWASP Java HTML Sanitizer, DOMPurify) with an allow-list of tags.",
+      "A nonce- or hash-based CSP blocks injected inline scripts even if encoding is missed somewhere.",
+      "XSS can steal data visible to the page and perform actions as the user; HttpOnly cookies only stop direct cookie theft."
+     ],
+     "code": "<!-- Thymeleaf: escaped (safe) vs raw (dangerous) -->\n<p th:text=\"${review.text}\">...</p>\n<p th:utext=\"${review.text}\">...</p>   <!-- only for sanitised HTML -->\n\n// sanitise user-supplied rich text\nPolicyFactory policy = Sanitizers.FORMATTING.and(Sanitizers.LINKS);\nString safeHtml = policy.sanitize(untrustedHtml);\n\n// frontend: prefer textContent over innerHTML\nel.textContent = comment;            // safe\nel.innerHTML = comment;              // XSS sink",
+     "pitfalls": [
+      "Rendering user content with raw/unescaped helpers.",
+      "Blocklists of 'bad words' like <script> instead of encoding.",
+      "No CSP."
+     ],
+     "quiz": [
+      {
+       "q": "Which is the main defence against XSS when showing user text?",
+       "right": "Context-aware output encoding",
+       "wrong": [
+        "Input length limits",
+        "HTTPS",
+        "Password hashing"
+       ],
+       "why": "Encode for where the data lands."
+      },
+      {
+       "q": "What does a strict Content-Security-Policy add?",
+       "right": "Blocks injected scripts even if encoding is missed",
+       "wrong": [
+        "Encrypts cookies",
+        "Prevents SQL injection",
+        "Rate limits users"
+       ],
+       "why": "A second layer against XSS."
+      }
+     ],
+     "lang": "kotlin"
+    },
+    {
+     "id": "sec-access",
+     "title": "Broken access control and mass assignment",
+     "simple": "A hotel key card that opens your room, but if you scratch the room number on it from 204 to 205, the door also opens. Every door must check the card against the guest list, not trust the number printed on it.",
+     "pro": "Broken access control is the top OWASP risk: missing ownership checks (IDOR), privilege escalation via hidden admin endpoints, trusting client-sent roles or prices, and mass assignment (binding request JSON directly onto entities so attackers set fields like role or isAdmin).",
+     "inside": [
+      "Deny by default: every endpoint must declare who can call it; unknown routes are forbidden.",
+      "Never accept security-relevant values from the client: price, role, userId (take it from the authenticated principal).",
+      "Request DTOs with only the allowed fields prevent mass assignment; binding directly to JPA entities invites it.",
+      "Method-level security (@PreAuthorize) and query-level scoping (findByIdAndOwnerId) make checks hard to forget.",
+      "Write tests that call endpoints as the wrong user and expect 403/404."
+     ],
+     "code": "// vulnerable: client controls every field, including role and price\n@PutMapping(\"/users/{id}\") void update(@RequestBody User user) { repo.save(user); }\n\n// safe: a DTO with only editable fields, identity from the token\nrecord ProfileUpdate(@Size(max = 80) String displayName, @Email String email) {}\n\n@PutMapping(\"/me\")\nvoid update(@AuthenticationPrincipal Jwt jwt, @Valid @RequestBody ProfileUpdate body) {\n    User u = repo.findById(jwt.getSubject()).orElseThrow();\n    u.rename(body.displayName());\n    u.changeEmail(body.email());\n}\n\n@Test void otherUsersCannotReadMyOrder() throws Exception {\n    mvc.perform(get(\"/orders/ord_1\").with(jwt().jwt(j -> j.subject(\"someone-else\")))).andExpect(status().isNotFound());\n}",
+     "pitfalls": [
+      "Binding request bodies straight onto entities.",
+      "Trusting userId or price from the client.",
+      "No negative authorisation tests."
+     ],
+     "quiz": [
+      {
+       "q": "What is mass assignment?",
+       "right": "Clients setting fields they shouldn't by binding request data directly to objects",
+       "wrong": [
+        "Sending many requests",
+        "Bulk inserts",
+        "Assigning roles in bulk by admins"
+       ],
+       "why": "Use DTOs with explicit fields."
+      },
+      {
+       "q": "Where should the user's id come from in a /me endpoint?",
+       "right": "The authenticated principal (token or session)",
+       "wrong": [
+        "A request parameter",
+        "The request body",
+        "A cookie the client sets"
+       ],
+       "why": "Never trust client-supplied identity."
+      }
+     ],
+     "lang": "java"
+    },
+    {
+     "id": "sec-ssrf",
+     "title": "SSRF, deserialisation and vulnerable dependencies",
+     "simple": "Asking the office assistant to 'fetch this web page for me', and slipping them the address of the CEO's private filing cabinet. The assistant has keys to internal rooms you don't.",
+     "pro": "Server-side request forgery makes your server fetch attacker-chosen URLs, reaching internal services or cloud metadata endpoints. Insecure deserialisation lets crafted data execute code. Vulnerable and outdated components (like Log4Shell) are exploited at scale. Defences: URL allow-lists and egress controls, safe data formats, and continuous dependency patching.",
+     "inside": [
+      "Cloud metadata endpoints (169.254.169.254) can hand out credentials; IMDSv2 on AWS requires a session token that blocks simple SSRF.",
+      "Validate URLs by resolving them and rejecting private, loopback and link-local addresses, and re-check after redirects (DNS rebinding).",
+      "Java native deserialisation of untrusted data is dangerous; use JSON with explicit types and never enable polymorphic default typing on untrusted input.",
+      "Software composition analysis (Dependabot, OWASP dependency-check, Snyk) and SBOMs show which components carry known CVEs.",
+      "Log4Shell (2021) showed how one widely used library can expose almost everyone; fast patching pipelines are a security control."
+     ],
+     "code": "// SSRF guard for user-supplied webhook URLs\nURI uri = URI.create(input);\nif (!uri.getScheme().equals(\"https\")) throw new BadRequest(\"https only\");\nfor (InetAddress a : InetAddress.getAllByName(uri.getHost()))\n    if (a.isLoopbackAddress() || a.isSiteLocalAddress() || a.isLinkLocalAddress() || a.isAnyLocalAddress())\n        throw new BadRequest(\"internal addresses are not allowed\");\n// plus: no redirects, short timeouts, and a network egress policy\n\n# AWS: require IMDSv2\naws ec2 modify-instance-metadata-options --instance-id i-0abc --http-tokens required",
+     "pitfalls": [
+      "Fetching arbitrary user-supplied URLs from servers.",
+      "Deserialising untrusted Java objects.",
+      "Dependency updates that wait months."
+     ],
+     "quiz": [
+      {
+       "q": "Why is SSRF dangerous in the cloud?",
+       "right": "The server can reach internal services and metadata endpoints with credentials",
+       "wrong": [
+        "It slows the server",
+        "It breaks TLS",
+        "It fills logs"
+       ],
+       "why": "The server has network access attackers don't."
+      },
+      {
+       "q": "What made Log4Shell so widespread?",
+       "right": "A vulnerable, extremely common dependency",
+       "wrong": [
+        "A Java language bug",
+        "A TLS flaw",
+        "Weak passwords"
+       ],
+       "why": "Dependency hygiene is security."
+      }
+     ],
+     "lang": "java"
+    }
+   ]
+  },
+  {
+   "id": "sec-crypto",
+   "level": "INTERMEDIATE",
+   "title": "Crypto and secrets",
+   "emoji": "🔐",
+   "blurb": "Using cryptography correctly, managing keys and secrets.",
+   "topics": [
+    {
+     "id": "sec-crypto-basics",
+     "title": "Cryptography without foot-guns",
+     "simple": "A locksmith's rule: never design your own lock. Buy a well-tested one, install it the recommended way, and guard the keys carefully, because almost every break-in comes from bad installation or lost keys, not from picking the lock.",
+     "pro": "Use high-level, well-reviewed libraries and modern defaults: authenticated encryption (AES-256-GCM or ChaCha20-Poly1305) for data, HMAC-SHA-256 for message authentication, SHA-256/512 for integrity hashes, Ed25519 or ECDSA P-256 for signatures, TLS 1.3 for transport, and a secure random generator. Never invent algorithms or use ECB mode, MD5 or SHA-1 for security.",
+     "inside": [
+      "AES-GCM provides confidentiality and integrity; a nonce must never repeat with the same key (use a random 96-bit nonce per message or a counter).",
+      "Hashing is not encryption: hashes can't be reversed and aren't secret; use HMAC with a key for integrity against attackers.",
+      "SecureRandom (or Java 17+ RandomGenerator with a secure algorithm) for tokens and ids; java.util.Random is predictable.",
+      "Compare secrets in constant time (MessageDigest.isEqual) to avoid timing attacks.",
+      "Envelope encryption: a data key encrypts the data, a master key in KMS encrypts the data key."
+     ],
+     "code": "// AES-GCM encryption with a fresh random nonce\nSecretKey key = KeyGenerator.getInstance(\"AES\").generateKey();   // in practice: from KMS\nbyte[] nonce = new byte[12];\nnew SecureRandom().nextBytes(nonce);\nCipher c = Cipher.getInstance(\"AES/GCM/NoPadding\");\nc.init(Cipher.ENCRYPT_MODE, key, new GCMParameterSpec(128, nonce));\nbyte[] ciphertext = c.doFinal(plaintext);          // store nonce + ciphertext\n\n// verify a webhook signature in constant time\nMac mac = Mac.getInstance(\"HmacSHA256\");\nmac.init(new SecretKeySpec(secret, \"HmacSHA256\"));\nboolean valid = MessageDigest.isEqual(mac.doFinal(body), expectedSignature);",
+     "pitfalls": [
+      "AES/ECB mode or reused GCM nonces.",
+      "Comparing signatures with equals().",
+      "java.util.Random for tokens."
+     ],
+     "quiz": [
+      {
+       "q": "What does AES-GCM add over plain AES encryption?",
+       "right": "Integrity: tampering is detected",
+       "wrong": [
+        "Faster key exchange",
+        "Compression",
+        "Password hashing"
+       ],
+       "why": "It's authenticated encryption."
+      },
+      {
+       "q": "Why compare MACs with MessageDigest.isEqual?",
+       "right": "Constant-time comparison avoids leaking information through timing",
+       "wrong": [
+        "It's shorter code",
+        "equals() doesn't work on arrays at all",
+        "It hashes the values"
+       ],
+       "why": "Early-exit comparisons leak how many bytes matched."
+      }
+     ],
+     "lang": "java"
+    },
+    {
+     "id": "sec-secrets",
+     "title": "Secrets management and key rotation",
+     "simple": "Spare house keys shouldn't hang by the front door or be mailed in a postcard. They live in a locked key box, each person signs them out, and the locks get changed regularly or the moment a key goes missing.",
+     "pro": "Secrets (database passwords, API keys, signing keys) belong in a secret manager (Vault, AWS Secrets Manager, GCP Secret Manager, Azure Key Vault), fetched at run time by workloads with their own identity, audited and rotated. Encryption keys live in a KMS or HSM. Code, images, logs and git history must never contain them.",
+     "inside": [
+      "Dynamic secrets (Vault database engine) create short-lived credentials per application instance, so leaks expire on their own.",
+      "Rotation must be routine and automated; design apps to reload credentials without restarts (or roll pods).",
+      "Secret scanning in CI and push protection on the git host catch accidental commits before they spread.",
+      "Spring Cloud Vault / AWS Secrets Manager integrations load secrets into the Spring Environment.",
+      "Logs and error messages must not print secrets; mask known patterns at the logging layer."
+     ],
+     "code": "# Spring Boot reading secrets from AWS Secrets Manager\nspring:\n  config:\n    import: \"aws-secretsmanager:prod/shop/db\"     # spring-cloud-aws\n  datasource:\n    username: ${username}\n    password: ${password}\n\n# rotate the database password every 30 days\naws secretsmanager rotate-secret --secret-id prod/shop/db \\\n  --rotation-lambda-arn arn:aws:lambda:ap-south-1:123456789012:function:rds-rotation \\\n  --rotation-rules AutomaticallyAfterDays=30",
+     "pitfalls": [
+      "Secrets in application.yml committed to git.",
+      "Credentials that never rotate.",
+      "Shared secrets across environments."
+     ],
+     "quiz": [
+      {
+       "q": "What makes dynamic secrets safer than static passwords?",
+       "right": "They're short-lived and unique per workload",
+       "wrong": [
+        "They're longer",
+        "They're stored in git",
+        "They never change"
+       ],
+       "why": "Leaks expire automatically."
+      },
+      {
+       "q": "Where should encryption master keys live?",
+       "right": "In a KMS or HSM",
+       "wrong": [
+        "In the application jar",
+        "In environment files",
+        "In the database"
+       ],
+       "why": "Keys never leave the hardware boundary in plaintext."
+      }
+     ],
+     "lang": "yaml"
+    },
+    {
+     "id": "sec-tokens",
+     "title": "JWTs, sessions and token pitfalls",
+     "simple": "A wristband at a festival: staff can check it at a glance without phoning the box office (stateless), but if one gets stolen you can't easily cancel it before the festival ends, so you keep festivals short.",
+     "pro": "Sessions store state on the server and give the browser an opaque id cookie; JWTs carry signed claims the server verifies without a lookup. JWT pitfalls: accepting alg 'none' or the wrong algorithm, not validating issuer/audience/expiry, long lifetimes, storing tokens in localStorage, and putting sensitive data in claims.",
+     "inside": [
+      "Always pin the expected algorithm and keys; libraries that trust the token's own alg header have been exploited.",
+      "Validate exp, nbf, iss and aud on every request; clock skew allowances should be small.",
+      "Revocation is hard with stateless JWTs: keep access tokens short (minutes) and use refresh-token rotation with reuse detection.",
+      "For browser apps, the BFF pattern keeps tokens on the server and gives the browser an HttpOnly session cookie.",
+      "Server-side sessions are simple and revocable; don't switch to JWTs just because it sounds modern."
+     ],
+     "code": "// Spring Security resource server: algorithm, issuer and audience pinned\n@Bean\nJwtDecoder jwtDecoder() {\n    NimbusJwtDecoder d = NimbusJwtDecoder.withIssuerLocation(\"https://auth.example.com/realms/shop\")\n        .jwsAlgorithm(SignatureAlgorithm.RS256).build();\n    d.setJwtValidator(new DelegatingOAuth2TokenValidator<>(\n        JwtValidators.createDefaultWithIssuer(\"https://auth.example.com/realms/shop\"),\n        new JwtClaimValidator<List<String>>(\"aud\", aud -> aud != null && aud.contains(\"shop-api\"))));\n    return d;\n}",
+     "pitfalls": [
+      "Access tokens valid for days.",
+      "Tokens in localStorage exposed to XSS.",
+      "Skipping audience validation."
+     ],
+     "quiz": [
+      {
+       "q": "Why keep JWT access tokens short-lived?",
+       "right": "They're hard to revoke before they expire",
+       "wrong": [
+        "They're expensive to sign",
+        "Browsers delete them",
+        "They contain passwords"
+       ],
+       "why": "Use refresh tokens for longer sessions."
+      },
+      {
+       "q": "What should a resource server pin when validating JWTs?",
+       "right": "The algorithm, issuer keys, issuer and audience",
+       "wrong": [
+        "Only the expiry",
+        "Nothing; the token describes itself",
+        "The client's IP"
+       ],
+       "why": "Never trust the token's own alg header."
+      }
+     ],
+     "lang": "java"
+    }
+   ]
+  },
+  {
+   "id": "sec-process",
+   "level": "ADVANCED",
+   "title": "Secure development lifecycle",
+   "emoji": "🧭",
+   "blurb": "Threat modelling, security testing and the supply chain.",
+   "topics": [
+    {
+     "id": "sec-threat-model",
+     "title": "Threat modelling with STRIDE",
+     "simple": "Before moving into a house, you walk around asking 'how could someone get in, what would they take, and how would I notice?' instead of buying random alarms after a burglary.",
+     "pro": "Threat modelling identifies what you're building, what can go wrong, what you'll do about it and whether you did a good job. Draw a data-flow diagram with trust boundaries, then apply STRIDE per element: Spoofing, Tampering, Repudiation, Information disclosure, Denial of service, Elevation of privilege. Record mitigations as backlog items.",
+     "inside": [
+      "Trust boundaries (internet → gateway, service → database, your code → third-party API) are where most threats appear.",
+      "STRIDE maps to properties: spoofing ↔ authentication, tampering ↔ integrity, repudiation ↔ non-repudiation/logging, information disclosure ↔ confidentiality, DoS ↔ availability, elevation ↔ authorisation.",
+      "Do it early and lightly for each feature (30 minutes in design review), not as a once-a-year document.",
+      "Attack trees and abuse cases ('as an attacker I want...') complement STRIDE.",
+      "Tools like OWASP Threat Dragon or plain whiteboards are enough; the conversation matters more than the tool."
+     ],
+     "code": "Feature: customers upload profile photos\n──────────────────────────────────────────\nS  Spoofing        upload as another user?          → user id from the token, not the form\nT  Tampering       replace someone else's photo?    → object key includes the owner id\nR  Repudiation     'I never uploaded that'          → audit log of uploads\nI  Disclosure      photos publicly listable?        → private bucket, presigned GETs\nD  Denial          10 GB uploads, zip bombs         → size limits, content-type checks\nE  Elevation       SVG with scripts / image parser  → re-encode images, no SVG, patched libs",
+     "pitfalls": [
+      "Threat modelling only after launch.",
+      "Huge documents nobody updates.",
+      "Ignoring third-party integrations at trust boundaries."
+     ],
+     "quiz": [
+      {
+       "q": "In STRIDE, what does the E stand for?",
+       "right": "Elevation of privilege",
+       "wrong": [
+        "Encryption",
+        "Exfiltration",
+        "Exposure"
+       ],
+       "why": "Gaining permissions you shouldn't have."
+      },
+      {
+       "q": "Where do threats concentrate in a data-flow diagram?",
+       "right": "At trust boundaries",
+       "wrong": [
+        "Inside pure functions",
+        "In CSS files",
+        "In unit tests"
+       ],
+       "why": "Data crossing boundaries must be checked."
+      }
+     ],
+     "lang": "text"
+    },
+    {
+     "id": "sec-testing",
+     "title": "Security testing: SAST, DAST, SCA and pentests",
+     "simple": "Checking a house's plans for weak spots (SAST), rattling the doors of the finished house (DAST), checking every bought-in lock against recall lists (SCA), and occasionally hiring a professional to try to break in (a penetration test).",
+     "pro": "Layer automated security testing into the pipeline: SAST analyses source for vulnerable patterns (CodeQL, Semgrep, SonarQube), SCA finds known-vulnerable dependencies, secret scanning finds leaked credentials, container and IaC scanning find misconfigurations, DAST probes the running app (OWASP ZAP). Periodic manual penetration tests and bug bounties find logic flaws tools miss.",
+     "inside": [
+      "Tune rules to keep false positives low, or developers learn to ignore findings.",
+      "Fail builds on new high-severity findings (a ratchet), and track the existing backlog separately.",
+      "DAST works best against a staging environment with test accounts and an API spec to crawl.",
+      "Authorisation and business-logic bugs (discount abuse, IDOR) are rarely found by scanners; write explicit tests for them.",
+      "A security champion in each team spreads knowledge faster than a central gatekeeper."
+     ],
+     "code": "# GitHub Actions: SAST + SCA + secrets on every PR\n- uses: github/codeql-action/init@v3\n  with: { languages: java-kotlin, queries: security-extended }\n- run: ./mvnw -B -q -DskipTests package\n- uses: github/codeql-action/analyze@v3\n- run: ./mvnw -B org.owasp:dependency-check-maven:check -DfailBuildOnCVSS=7\n- uses: gitleaks/gitleaks-action@v2\n\n# nightly DAST against staging\ndocker run --rm -t ghcr.io/zaproxy/zaproxy:stable zap-api-scan.py \\\n  -t https://staging.shop.example.com/v3/api-docs -f openapi -r zap-report.html",
+     "pitfalls": [
+      "Scanners that only warn, never block.",
+      "Relying on tools for authorisation logic.",
+      "Annual pentests as the only security testing."
+     ],
+     "quiz": [
+      {
+       "q": "Which approach analyses source code without running it?",
+       "right": "SAST",
+       "wrong": [
+        "DAST",
+        "Pentesting",
+        "Load testing"
+       ],
+       "why": "Static application security testing."
+      },
+      {
+       "q": "Which bugs do scanners most often miss?",
+       "right": "Business-logic and authorisation flaws",
+       "wrong": [
+        "Known CVEs in dependencies",
+        "Leaked AWS keys",
+        "Missing security headers"
+       ],
+       "why": "They need explicit tests and human review."
+      }
+     ],
+     "lang": "yaml"
+    },
+    {
+     "id": "sec-supply",
+     "title": "Software supply-chain security",
+     "simple": "A restaurant is only as safe as its suppliers: you check where ingredients come from, keep receipts, seal deliveries, and only let trusted vans into the loading bay.",
+     "pro": "Attackers increasingly target what you build with: dependencies (typosquatting, hijacked packages), build systems (compromised CI), and artefacts (tampered images). Defences: pinned and reviewed dependencies, SBOMs, signed artefacts with provenance (SLSA), hardened CI with least privilege, private mirrors, and verification at deploy time.",
+     "inside": [
+      "SLSA levels describe how trustworthy a build is: scripted builds, provenance, hardened and isolated builders.",
+      "Dependency confusion: a public package with your internal package's name gets installed instead; scope registries and pin sources.",
+      "Lockfiles and checksum verification (Gradle dependency verification, Maven checksums) detect tampered downloads.",
+      "Admission policies can require images to be signed by your CI identity and to have an SBOM.",
+      "Reproducible builds let independent parties confirm a binary matches its source."
+     ],
+     "code": "# Gradle: verify dependency checksums (and optionally signatures)\n./gradlew --write-verification-metadata sha256 help\n# -> gradle/verification-metadata.xml, committed and reviewed\n\n# sign the image and attach provenance in CI (keyless)\ncosign sign --yes ghcr.io/acme/shop@${DIGEST}\ncosign attest --yes --type slsaprovenance --predicate provenance.json ghcr.io/acme/shop@${DIGEST}\n\n# Kyverno policy (sketch): only images signed by our workflow may run\nverifyImages:\n  - imageReferences: [ \"ghcr.io/acme/*\" ]\n    attestors: [ { entries: [ { keyless: { subject: \"https://github.com/acme/*\", issuer: \"https://token.actions.githubusercontent.com\" } } ] } ]",
+     "pitfalls": [
+      "Pulling dependencies from anywhere without verification.",
+      "Unsigned images deployed by any pipeline.",
+      "CI tokens with write access to everything."
+     ],
+     "quiz": [
+      {
+       "q": "What is dependency confusion?",
+       "right": "A public package with an internal package's name being installed instead",
+       "wrong": [
+        "Two versions of one library",
+        "A merge conflict",
+        "Circular dependencies"
+       ],
+       "why": "Pin internal packages to your own registry."
+      },
+      {
+       "q": "What does an admission policy verifying signatures ensure?",
+       "right": "Only images built and signed by trusted pipelines run",
+       "wrong": [
+        "Images are small",
+        "Images have no CVEs",
+        "Pods start faster"
+       ],
+       "why": "Tampered or unknown images are rejected."
+      }
+     ],
+     "lang": "bash"
+    }
+   ]
+  },
+  {
+   "id": "sec-ops",
+   "level": "EXPERT",
+   "title": "Security operations",
+   "emoji": "🚨",
+   "blurb": "Logging for security, incident response and privacy by design.",
+   "topics": [
+    {
+     "id": "sec-detect",
+     "title": "Security logging and detection",
+     "simple": "Cameras in a shop are useless if nobody looks at the footage and nobody is alerted when the back door opens at 3 AM. You need the right cameras, kept safely, and alarms for the moments that matter.",
+     "pro": "Log security-relevant events (logins, failures, permission changes, admin actions, access to sensitive data, rejected requests) in a structured, tamper-resistant, centralised store, without sensitive data. Detect patterns (credential stuffing, impossible travel, privilege escalation) with SIEM rules and cloud threat detection (GuardDuty, Defender, Security Command Center).",
+     "inside": [
+      "Log who, what, when, where (IP, user agent), outcome and correlation id; never passwords, tokens or full card numbers.",
+      "Ship logs off the host quickly to an account or store the application can't modify.",
+      "Alert on behaviour, not single events: 50 failed logins across 40 accounts from one IP in a minute is credential stuffing.",
+      "Keep retention long enough for investigations (often a year), which logs-for-debugging rarely need.",
+      "Practise detections: if a rule never fires in tests, you don't know it works."
+     ],
+     "code": "// structured security events\nauditLog.info(\"auth.login.failed\", kv(\"user\", maskEmail(email)), kv(\"ip\", ip), kv(\"reason\", \"bad_password\"));\nauditLog.info(\"admin.role.granted\", kv(\"actor\", actorId), kv(\"target\", userId), kv(\"role\", \"ADMIN\"));\n\n-- detection: credential stuffing (SQL over the log store)\nSELECT ip, count(DISTINCT user_hash) AS accounts, count(*) AS failures\nFROM auth_events\nWHERE event = 'auth.login.failed' AND ts > now() - interval '5 minutes'\nGROUP BY ip HAVING count(DISTINCT user_hash) > 20;",
+     "pitfalls": [
+      "Logging secrets or full personal data.",
+      "Logs stored where an attacker could delete them.",
+      "Collecting security logs nobody alerts on."
+     ],
+     "quiz": [
+      {
+       "q": "Which should never appear in logs?",
+       "right": "Passwords and access tokens",
+       "wrong": [
+        "User ids",
+        "Request timestamps",
+        "HTTP status codes"
+       ],
+       "why": "Logs are widely accessible."
+      },
+      {
+       "q": "What pattern suggests credential stuffing?",
+       "right": "Many failed logins across many accounts from the same sources",
+       "wrong": [
+        "One user mistyping twice",
+        "A spike in page views",
+        "Slow database queries"
+       ],
+       "why": "Attackers test leaked password lists."
+      }
+     ],
+     "lang": "java"
+    },
+    {
+     "id": "sec-incident",
+     "title": "Incident response",
+     "simple": "A fire drill: everyone knows who calls the fire brigade, who guides people out, where to meet and how to report afterwards. When the real alarm rings, nobody improvises.",
+     "pro": "Incident response follows prepare → detect and analyse → contain → eradicate → recover → learn. Have a runbook, roles (incident commander, communications, technical leads), contact lists, access to logs and the ability to revoke credentials and isolate systems quickly. Preserve evidence, communicate honestly and meet legal notification duties.",
+     "inside": [
+      "Containment first: revoke leaked keys, disable compromised accounts, block malicious IPs, isolate instances (snapshot them before changing them).",
+      "Preserve evidence: disk snapshots, logs and timelines matter for root cause and for legal requirements.",
+      "Regulations set notification windows (for example, GDPR requires notifying the authority within 72 hours of becoming aware of a personal data breach; India's CERT-In directions require reporting cyber incidents within 6 hours).",
+      "Blameless postmortems focus on how the system allowed the incident and produce concrete actions.",
+      "Tabletop exercises rehearse scenarios (leaked AWS key, ransomware, data exfiltration) before they happen."
+     ],
+     "code": "Runbook: leaked cloud access key\n────────────────────────────────\n1. Deactivate the key immediately          aws iam update-access-key --access-key-id AKIA... --status Inactive --user-name ci-bot\n2. Check what it did                      CloudTrail: filter by accessKeyId, last 30 days\n3. Contain                                revoke sessions, rotate related secrets, block suspicious resources\n4. Eradicate                              delete attacker-created users, roles, instances, Lambda functions\n5. Recover                                restore from known-good state, re-enable services\n6. Notify                                 legal/privacy team decides on regulator and customer notices\n7. Postmortem                             why was a long-lived key in a repo? -> move CI to OIDC",
+     "pitfalls": [
+      "No runbook until the incident.",
+      "Wiping compromised machines before taking snapshots.",
+      "Blame-focused postmortems that hide what really happened."
+     ],
+     "quiz": [
+      {
+       "q": "What comes first when an access key is leaked?",
+       "right": "Revoke or deactivate it",
+       "wrong": [
+        "Write the postmortem",
+        "Delete the git history",
+        "Email all customers"
+       ],
+       "why": "Stop the bleeding, then investigate."
+      },
+      {
+       "q": "Why snapshot a compromised instance before cleaning it?",
+       "right": "To preserve evidence for analysis",
+       "wrong": [
+        "To speed it up",
+        "To save costs",
+        "Snapshots remove malware"
+       ],
+       "why": "You can't investigate what you destroyed."
+      }
+     ],
+     "lang": "text"
+    },
+    {
+     "id": "sec-privacy",
+     "title": "Privacy by design and data protection",
+     "simple": "Only asking guests for the details you truly need for the booking, keeping them in a locked drawer, shredding them when the stay is over, and telling guests honestly what you keep and why.",
+     "pro": "Privacy by design builds data protection into systems: collect the minimum, define purposes and retention, protect personal data (encryption, access controls, pseudonymisation), support data-subject rights (access, correction, deletion) and record processing. Laws like GDPR and India's Digital Personal Data Protection Act 2023 make these obligations, with consent and notice requirements.",
+     "inside": [
+      "Data minimisation reduces breach impact: data you never stored can't leak.",
+      "Pseudonymisation (replacing identifiers with tokens) keeps analytics useful while separating identity.",
+      "Retention policies need enforcement in code and databases (TTLs, scheduled deletion, partition drops), including backups and logs.",
+      "Deletion requests must reach every copy: replicas, caches, search indexes, data warehouses and third-party processors.",
+      "Mask or tokenise sensitive fields in non-production environments; production data copies in test are a common leak."
+     ],
+     "code": "// tokenise a phone number for analytics: same input -> same token, irreversible without the key\nString token = hmacSha256(pseudonymKey, normalisePhone(phone));\n\n// retention: purge closed-account personal data after 180 days\n@Scheduled(cron = \"0 0 3 * * *\")\nvoid purge() {\n    customers.anonymiseClosedBefore(Instant.now().minus(Duration.ofDays(180)));\n}\n\n# data inventory entry\n- field: customers.phone\n  purpose: delivery contact\n  retention: account lifetime + 180 days\n  shared_with: [courier-partner]",
+     "pitfalls": [
+      "Collecting data 'in case it's useful later'.",
+      "Production personal data copied into test environments.",
+      "Deletion that misses backups, logs and analytics."
+     ],
+     "quiz": [
+      {
+       "q": "What does data minimisation mean?",
+       "right": "Collect and keep only what's needed for a stated purpose",
+       "wrong": [
+        "Compress all data",
+        "Delete logs daily",
+        "Use small databases"
+       ],
+       "why": "Less data, less risk."
+      },
+      {
+       "q": "Why is a deletion request hard to fulfil?",
+       "right": "Copies exist in replicas, caches, warehouses and processors",
+       "wrong": [
+        "Databases can't delete rows",
+        "Laws forbid deletion",
+        "Deletion needs downtime"
+       ],
+       "why": "Map where data flows first."
+      }
+     ],
+     "lang": "java"
+    }
+   ]
+  }
+ ]
+}

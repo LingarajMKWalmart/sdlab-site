@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>System Design Lab: learn system design by running real systems</title>
+  <meta name="description" content="A free system design simulator: push traffic at real architectures on AWS, watch them break, and fix them. Missions, Java and Spring lessons, and animated explainers.">
+  <meta name="theme-color" content="#070B16">
+  <style>
+    html, body { margin: 0; height: 100%; background: #070B16; overflow: hidden; }
+    #loading { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 14px;
+               color: #8A94AD; font: 15px system-ui, -apple-system, Segoe UI, Roboto, sans-serif; }
+    #loading b { color: #E8ECF6; font-size: 22px; }
+    #loading .bar { width: 160px; height: 4px; border-radius: 2px; background: #1C2540; overflow: hidden; }
+    #loading .bar i { display: block; width: 40%; height: 100%; background: #FF2D7A; animation: slide 1.1s ease-in-out infinite; }
+    @keyframes slide { from { transform: translateX(-100%) } to { transform: translateX(260%) } }
+  </style>
+  <script type="application/javascript" src="sdlab.js"></script>
+</head>
+<body>
+  <div id="loading"><b>System Design Lab</b><span>Loading the simulator…</span><div class="bar"><i></i></div>
+    <noscript>This simulator needs JavaScript and a recent browser (Chrome, Edge, Firefox or Safari).</noscript></div>
+</body>
+</html>

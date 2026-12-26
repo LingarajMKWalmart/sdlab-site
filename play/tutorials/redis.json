@@ -1,0 +1,891 @@
+{
+ "format": 1,
+ "version": 1,
+ "chapters": [
+  {
+   "id": "redis-basics",
+   "level": "BEGINNER",
+   "title": "Redis basics",
+   "emoji": "🧠",
+   "blurb": "What Redis is, keys, expiry and the core data types.",
+   "topics": [
+    {
+     "id": "redis-what",
+     "title": "What Redis is and why it's fast",
+     "simple": "A whiteboard next to your desk instead of a filing cabinet in the basement. Writing and reading is instant, it holds less, and if the power goes you may lose what's on it unless you take photos (persistence).",
+     "pro": "Redis is an in-memory key-value data structure server. Values can be strings, hashes, lists, sets, sorted sets, streams and more, each with atomic commands. It's used as a cache, session store, rate limiter, queue, leaderboard and pub/sub broker. Valkey is the open-source fork that most clouds now also offer.",
+     "inside": [
+      "Everything lives in RAM, so reads and writes take microseconds; network round trips usually dominate the latency your app sees.",
+      "Commands run on a single main thread one at a time, so each command is atomic without locks (I/O threads help with networking, not command execution).",
+      "Because one slow command (KEYS *, a huge SORT or DEL of a giant key) blocks everyone, Redis rewards small, O(1) or O(log n) operations.",
+      "Data can be persisted with snapshots (RDB) and/or an append-only file (AOF), but it's still primarily a memory store: size it for RAM.",
+      "Licensing changed in 2024 (Redis moved to source-available licences, then added AGPL in Redis 8); Valkey, a Linux Foundation fork, stays BSD-licensed and is protocol-compatible."
+     ],
+     "code": "$ redis-cli\n127.0.0.1:6379> SET greeting \"hello\"\nOK\n127.0.0.1:6379> GET greeting\n\"hello\"\n127.0.0.1:6379> INCR page:views\n(integer) 1\n127.0.0.1:6379> INFO memory | grep used_memory_human\nused_memory_human:1.02M\n\n# run one locally\n$ docker run -d -p 6379:6379 redis:8",
+     "pitfalls": [
+      "Treating Redis as the only copy of important data without persistence and replication.",
+      "Running KEYS * in production (blocks the server).",
+      "Expecting it to hold more data than fits in RAM."
+     ],
+     "quiz": [
+      {
+       "q": "Why is each Redis command atomic?",
+       "right": "Commands execute one at a time on a single main thread",
+       "wrong": [
+        "Redis locks every key",
+        "It uses database transactions",
+        "Commands run on the client"
+       ],
+       "why": "No two commands interleave."
+      },
+      {
+       "q": "What usually dominates the latency an app sees from Redis?",
+       "right": "The network round trip",
+       "wrong": [
+        "Disk reads",
+        "Garbage collection",
+        "Index lookups"
+       ],
+       "why": "The command itself takes microseconds."
+      }
+     ],
+     "lang": "bash"
+    },
+    {
+     "id": "redis-keys",
+     "title": "Keys, expiry and naming",
+     "simple": "Labelled jars on a shelf, some with a 'throw away on Friday' sticker. You decide the label format, and the shelf clears expired jars on its own.",
+     "pro": "Keys are binary-safe strings; use a readable, namespaced convention like app:entity:id:field. EXPIRE/TTL (or SET ... EX) give keys a time to live; Redis deletes expired keys lazily on access and actively in background sampling. SCAN iterates keys safely in batches.",
+     "inside": [
+      "Expired keys are removed either when accessed (lazy) or by a periodic job that samples keys with TTLs, so memory isn't freed exactly at expiry.",
+      "SET key value EX 60 NX is the atomic 'create with expiry only if absent', the basis of simple locks and idempotency markers.",
+      "Overwriting a key with SET clears its TTL unless you pass KEEPTTL.",
+      "KEYS pattern scans everything in one blocking call; SCAN with MATCH and COUNT walks the keyspace incrementally with a cursor.",
+      "Long keys cost memory too; at millions of keys, shorter prefixes add up."
+     ],
+     "code": "SET session:7f3a \"{...}\" EX 1800          # 30-minute session\nTTL session:7f3a                            # (integer) 1799\nEXPIRE session:7f3a 3600                    # extend on activity\nSET lock:order:42 worker-1 NX EX 10         # only if absent, auto-expires\nSET user:42:name \"Asha\" KEEPTTL\n\n# iterate safely instead of KEYS\nSCAN 0 MATCH session:* COUNT 1000\n# 1) \"17\"        <- next cursor; continue until it returns \"0\"\n# 2) 1) \"session:7f3a\" ...",
+     "pitfalls": [
+      "KEYS * in production.",
+      "Cache keys with no TTL that live forever.",
+      "Losing a TTL by overwriting the value without KEEPTTL."
+     ],
+     "quiz": [
+      {
+       "q": "Which command iterates keys without blocking Redis?",
+       "right": "SCAN",
+       "wrong": [
+        "KEYS",
+        "MONITOR",
+        "FLUSHALL"
+       ],
+       "why": "It walks the keyspace in batches with a cursor."
+      },
+      {
+       "q": "What does SET key v NX EX 10 do?",
+       "right": "Sets the key with a 10 s expiry only if it doesn't exist",
+       "wrong": [
+        "Always overwrites it",
+        "Deletes it after 10 reads",
+        "Sets it on 10 replicas"
+       ],
+       "why": "Atomic create-if-absent with TTL."
+      }
+     ],
+     "lang": "bash"
+    },
+    {
+     "id": "redis-types",
+     "title": "Data types: strings, hashes, lists, sets, sorted sets",
+     "simple": "A toolbox rather than one hammer: a single slot (string), a labelled form (hash), a queue (list), a bag of unique items (set) and a scoreboard kept in order (sorted set).",
+     "pro": "Strings hold text, numbers or bytes (up to 512 MB) with INCR/APPEND. Hashes store field-value maps (an object's fields). Lists are ordered sequences with push/pop at both ends. Sets hold unique members with intersection and union. Sorted sets keep members ordered by a score, with O(log n) updates and range queries.",
+     "inside": [
+      "Small hashes, lists and sets use compact encodings (listpack, intsets), converting to full structures as they grow, which is why many small hashes can be more memory-efficient than many string keys.",
+      "Sorted sets are a skip list plus a hash table: ZADD and ZRANK are O(log n), ZRANGE by rank or score is O(log n + m).",
+      "Lists support blocking pops (BLPOP), the original simple work queue; Streams are the better choice now (see later).",
+      "HyperLogLog counts unique items in about 12 KB with ~0.81% error; bitmaps and bitfields pack flags; geospatial indexes find nearby points.",
+      "Redis 8 ships JSON, time series and probabilistic types (Bloom filters) in the core distribution, plus vector sets for similarity search."
+     ],
+     "code": "HSET user:42 name \"Asha\" city \"Pune\" plan \"pro\"\nHGET user:42 city                     # \"Pune\"\nHINCRBY user:42 logins 1\n\nLPUSH recent:42 \"order:9\"            # newest first\nLTRIM recent:42 0 9                   # keep only 10\n\nSADD tags:post:7 java redis           # unique members\nSINTER tags:post:7 tags:post:9        # common tags\n\nZADD leaderboard 4200 \"asha\" 3900 \"ravi\"\nZREVRANGE leaderboard 0 9 WITHSCORES  # top 10\nZRANK leaderboard \"ravi\"\n\nPFADD visitors:2026-12-23 user-42 user-77\nPFCOUNT visitors:2026-12-23           # approximate unique count",
+     "pitfalls": [
+      "Storing whole objects as JSON strings when you update single fields (use a hash or JSON).",
+      "Unbounded lists or sets that grow forever.",
+      "Using sets to count millions of unique visitors when HyperLogLog would do."
+     ],
+     "quiz": [
+      {
+       "q": "Which type keeps members ordered by score?",
+       "right": "Sorted set",
+       "wrong": [
+        "Set",
+        "List",
+        "Hash"
+       ],
+       "why": "Perfect for leaderboards and time-ordered indexes."
+      },
+      {
+       "q": "Best type for an object whose fields change individually?",
+       "right": "Hash",
+       "wrong": [
+        "String holding JSON",
+        "List",
+        "Set"
+       ],
+       "why": "HSET updates one field without rewriting the rest."
+      }
+     ],
+     "lang": "bash"
+    },
+    {
+     "id": "redis-atomic",
+     "title": "Atomic operations, transactions and Lua",
+     "simple": "A cashier who processes one customer completely before the next steps up. To do several steps as one, you either hand over a list (MULTI/EXEC) or a small script the cashier runs in one go (Lua).",
+     "pro": "Single commands are atomic. MULTI/EXEC queues several commands and runs them together without other clients interleaving; WATCH adds optimistic concurrency (abort if a watched key changed). Lua scripts and Redis Functions run server-side logic atomically, which is ideal for check-then-set operations.",
+     "inside": [
+      "MULTI/EXEC has no rollback: if one command fails at run time (wrong type), the others still apply.",
+      "WATCH key + MULTI/EXEC: if another client modifies the key before EXEC, EXEC returns nil and you retry.",
+      "EVAL runs a Lua script atomically; nothing else executes while it runs, so scripts must be short.",
+      "Pipelining is different: it batches commands to save round trips but gives no atomicity.",
+      "In a cluster, all keys in one transaction or script must be in the same hash slot; use hash tags like {user:42}."
+     ],
+     "code": "# transfer points atomically (no rollback on errors inside!)\nMULTI\nDECRBY points:asha 50\nINCRBY points:ravi 50\nEXEC\n\n# optimistic: abort if balance changed meanwhile\nWATCH points:asha\nGET points:asha\nMULTI\nDECRBY points:asha 50\nEXEC        # (nil) if someone else touched points:asha -> retry\n\n# release a lock only if we still own it (check-and-delete must be atomic)\nEVAL \"if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('DEL', KEYS[1]) else return 0 end\" 1 lock:order:42 worker-1",
+     "pitfalls": [
+      "Expecting MULTI/EXEC to roll back.",
+      "Long-running Lua scripts that block the server.",
+      "GET then SET from the client for counters (use INCR)."
+     ],
+     "quiz": [
+      {
+       "q": "Does MULTI/EXEC roll back if a command fails at run time?",
+       "right": "No, the other commands still apply",
+       "wrong": [
+        "Yes, fully",
+        "Only on replicas",
+        "Only with WATCH"
+       ],
+       "why": "It guarantees no interleaving, not rollback."
+      },
+      {
+       "q": "Why use a Lua script to release a lock?",
+       "right": "The ownership check and delete must happen atomically",
+       "wrong": [
+        "Lua is faster than DEL",
+        "DEL is deprecated",
+        "Locks can't be deleted otherwise"
+       ],
+       "why": "Otherwise you might delete someone else's lock."
+      }
+     ],
+     "lang": "bash"
+    }
+   ]
+  },
+  {
+   "id": "redis-caching",
+   "level": "INTERMEDIATE",
+   "title": "Caching patterns",
+   "emoji": "⚡",
+   "blurb": "Cache-aside, write strategies, invalidation, stampedes and eviction.",
+   "topics": [
+    {
+     "id": "redis-cache-aside",
+     "title": "Cache-aside (lazy loading)",
+     "simple": "Before walking to the archive, you check the sticky note on your desk. If it's there, done. If not, you fetch from the archive and write a sticky note for next time.",
+     "pro": "With cache-aside the application reads from the cache, and on a miss loads from the database and writes the result to the cache with a TTL. On writes it updates the database and deletes (invalidates) the cache entry. It's the most common pattern because the cache only ever holds data that was asked for.",
+     "inside": [
+      "Delete on write, rather than update, avoids racing writers putting stale values back; the next read repopulates.",
+      "A small race remains: a reader loads old data from the DB just before a write, then writes it to the cache after the delete. TTLs bound the damage; delayed double-delete narrows it further.",
+      "TTLs are the safety net: even if an invalidation is missed, data heals within the TTL.",
+      "Cache serialised DTOs, not ORM entities; keep the payload small and versioned (key prefix v2:...).",
+      "Measure hit ratio: a cache with a 20% hit rate adds latency and complexity for little gain."
+     ],
+     "code": "// Java (Spring Data Redis): cache-aside by hand\nProduct find(String id) {\n    String key = \"v1:product:\" + id;\n    String cached = redis.opsForValue().get(key);\n    if (cached != null) return json.read(cached, Product.class);   // hit\n    Product p = repo.findById(id).orElseThrow();                    // miss: load\n    redis.opsForValue().set(key, json.write(p), Duration.ofMinutes(10));\n    return p;\n}\n\nvoid update(Product p) {\n    repo.save(p);                         // 1. database first\n    redis.delete(\"v1:product:\" + p.id()); // 2. then invalidate\n}",
+     "pitfalls": [
+      "Updating the cache on write instead of deleting (racing writers leave stale data).",
+      "No TTL on cache entries.",
+      "Caching entities with lazy associations."
+     ],
+     "quiz": [
+      {
+       "q": "On a write, cache-aside usually…",
+       "right": "Updates the database, then deletes the cache entry",
+       "wrong": [
+        "Updates only the cache",
+        "Writes both in a distributed transaction",
+        "Never touches the cache"
+       ],
+       "why": "The next read reloads fresh data."
+      },
+      {
+       "q": "Why keep a TTL even with invalidation?",
+       "right": "So missed invalidations heal automatically",
+       "wrong": [
+        "TTLs make reads faster",
+        "Redis requires it",
+        "To save CPU"
+       ],
+       "why": "It bounds how long stale data can live."
+      }
+     ],
+     "lang": "java"
+    },
+    {
+     "id": "redis-write-strategies",
+     "title": "Write-through, write-behind and read-through",
+     "simple": "Write-through: you update the notebook and the whiteboard at the same time. Write-behind: you scribble on the whiteboard now and copy to the notebook later, faster but risky if the board gets wiped first.",
+     "pro": "Read-through caches load missing data themselves (via a loader). Write-through writes to the cache and the database synchronously, keeping them aligned at the cost of write latency. Write-behind (write-back) acknowledges after writing the cache and persists to the database asynchronously, which absorbs write bursts but risks losing data.",
+     "inside": [
+      "Write-through still needs invalidation or TTLs for writes that bypass the cache (batch jobs, other services).",
+      "Write-behind needs a durable queue between cache and database; otherwise a crash loses acknowledged writes.",
+      "Read-through is how Spring's @Cacheable, Caffeine LoadingCache and many libraries behave: the cache calls your loader on a miss.",
+      "Refresh-ahead reloads popular keys shortly before they expire, so users rarely see a miss.",
+      "Choose by tolerance: correctness-critical data favours cache-aside or write-through; counters and analytics can use write-behind."
+     ],
+     "code": "// read-through with Spring\n@Cacheable(cacheNames = \"products\", key = \"#id\")\npublic Product find(String id) { return repo.findById(id).orElseThrow(); }\n\n// write-through\n@CachePut(cacheNames = \"products\", key = \"#p.id\")\n@Transactional\npublic Product save(Product p) { return repo.save(p); }\n\n# application.yml (Redis as the Spring cache store)\nspring:\n  cache:\n    type: redis\n    redis:\n      time-to-live: 10m\n      key-prefix: \"v1:\"",
+     "pitfalls": [
+      "Write-behind for payments or orders.",
+      "Assuming write-through covers writes from other systems.",
+      "Refresh-ahead for keys nobody reads."
+     ],
+     "quiz": [
+      {
+       "q": "Main risk of write-behind caching?",
+       "right": "Acknowledged writes can be lost before reaching the database",
+       "wrong": [
+        "Slower writes",
+        "More cache misses",
+        "It can't use TTLs"
+       ],
+       "why": "Persistence happens asynchronously."
+      },
+      {
+       "q": "Which pattern does Spring's @Cacheable implement?",
+       "right": "Read-through (the cache calls your method on a miss)",
+       "wrong": [
+        "Write-behind",
+        "Write-around only",
+        "None"
+       ],
+       "why": "The annotated method is the loader."
+      }
+     ],
+     "lang": "java"
+    },
+    {
+     "id": "redis-stampede",
+     "title": "Cache stampedes and hot keys",
+     "simple": "The shop's display item sells out, and a hundred customers all run to the stockroom at once for the same box, jamming the corridor. One person should fetch it while the others wait.",
+     "pro": "A cache stampede (thundering herd) happens when a popular key expires and many requests miss at once, all hitting the database. Fixes: request coalescing / a short lock so one loader refreshes, stale-while-revalidate (serve the old value while refreshing), probabilistic early refresh, and jittered TTLs. Hot keys (one key with huge traffic) need local caching or replication.",
+     "inside": [
+      "Jitter TTLs (e.g. 10 min ± 10%) so keys written together don't all expire together.",
+      "A lock key (SET lock NX EX 5) lets one request recompute while others briefly wait or serve stale data.",
+      "Probabilistic early expiration (XFetch) refreshes a key slightly before expiry with growing probability, spreading refreshes out.",
+      "Hot keys concentrate on one Redis shard; a small in-process cache (Caffeine, a few seconds TTL) in front of Redis absorbs them.",
+      "redis-cli --hotkeys (with an LFU eviction policy) and server-side latency monitoring help find them."
+     ],
+     "code": "// one loader at a time, others serve stale\nProduct get(String id) {\n    CacheEntry e = cache.get(id);                       // value + softExpiry\n    if (e != null && e.softExpiry().isAfter(now())) return e.value();\n    if (e != null && !redis.opsForValue().setIfAbsent(\"lock:product:\" + id, \"1\", Duration.ofSeconds(5)))\n        return e.value();                               // someone else is refreshing: serve stale\n    Product fresh = repo.findById(id).orElseThrow();\n    Duration ttl = Duration.ofMinutes(10).plusSeconds(ThreadLocalRandom.current().nextInt(60));   // jitter\n    cache.put(id, new CacheEntry(fresh, now().plus(ttl)));\n    return fresh;\n}",
+     "pitfalls": [
+      "Identical TTLs for keys created together.",
+      "Every request recomputing an expensive value on a miss.",
+      "Ignoring a single hot key that saturates one shard."
+     ],
+     "quiz": [
+      {
+       "q": "What causes a cache stampede?",
+       "right": "Many requests missing the same expired key at once",
+       "wrong": [
+        "Too many cache hits",
+        "Slow network",
+        "Large keys"
+       ],
+       "why": "They all hit the database together."
+      },
+      {
+       "q": "Why add jitter to TTLs?",
+       "right": "So related keys don't all expire at the same moment",
+       "wrong": [
+        "To save memory",
+        "To encrypt keys",
+        "Redis requires random TTLs"
+       ],
+       "why": "It spreads reloads over time."
+      }
+     ],
+     "lang": "java"
+    },
+    {
+     "id": "redis-eviction",
+     "title": "Memory limits and eviction policies",
+     "simple": "A fridge with fixed shelves. When it's full and you add something, a rule decides what goes: the oldest leftovers, the least used, or nothing at all (you can't add).",
+     "pro": "maxmemory caps Redis's memory; maxmemory-policy decides what happens at the limit: noeviction (writes fail), allkeys-lru / allkeys-lfu (evict any key, least recently or frequently used), volatile-* (only keys with a TTL), allkeys-random, volatile-ttl. Caches typically use allkeys-lfu or allkeys-lru.",
+     "inside": [
+      "LRU and LFU are approximated by sampling a few keys (maxmemory-samples, default 5) rather than tracking a perfect order.",
+      "LFU keeps a small logarithmic counter per key that decays over time, so formerly popular keys eventually become evictable.",
+      "noeviction is right when Redis holds data you can't lose (queues, sessions without a backing store); caches should evict.",
+      "Memory fragmentation means RSS can exceed used_memory; activedefrag helps on long-running instances.",
+      "Big keys (a 2 GB hash) hurt eviction, replication and latency; keep values small and split large collections."
+     ],
+     "code": "# redis.conf\nmaxmemory 4gb\nmaxmemory-policy allkeys-lfu\n\nCONFIG GET maxmemory-policy\nINFO stats | grep evicted_keys         # how often we evict\nINFO memory | grep -E \"used_memory_human|mem_fragmentation_ratio\"\nMEMORY USAGE user:42                   # bytes used by one key\nredis-cli --bigkeys                    # find oversized keys (samples)",
+     "pitfalls": [
+      "No maxmemory on a cache (the OS kills Redis when RAM runs out).",
+      "noeviction on a pure cache (writes start failing).",
+      "Giant single keys."
+     ],
+     "quiz": [
+      {
+       "q": "Best eviction policy for a general cache?",
+       "right": "allkeys-lfu or allkeys-lru",
+       "wrong": [
+        "noeviction",
+        "volatile-ttl only",
+        "None needed"
+       ],
+       "why": "Any key can be evicted, least used first."
+      },
+      {
+       "q": "What happens at maxmemory with noeviction?",
+       "right": "Write commands return errors",
+       "wrong": [
+        "Old keys are deleted",
+        "Redis restarts",
+        "Data moves to disk"
+       ],
+       "why": "Reads still work."
+      }
+     ],
+     "lang": "bash"
+    }
+   ]
+  },
+  {
+   "id": "redis-uses",
+   "level": "INTERMEDIATE",
+   "title": "Beyond caching",
+   "emoji": "🧰",
+   "blurb": "Sessions, rate limiting, leaderboards, distributed locks and queues.",
+   "topics": [
+    {
+     "id": "redis-sessions",
+     "title": "Sessions and short-lived state",
+     "simple": "A coat check: the counter gives you a ticket (the session id), keeps your coat for a while, and any attendant at any counter can find it with your ticket.",
+     "pro": "Storing sessions in Redis lets any app instance serve any user (stateless app servers) and expires them automatically. Spring Session with Redis replaces the servlet session transparently. Redis also suits other short-lived state: OTP codes, password-reset tokens, carts and idempotency keys.",
+     "inside": [
+      "Spring Session stores each session as a hash with attributes plus expiry bookkeeping, and sets the session cookie.",
+      "Keep sessions small: store ids, not whole user objects, to avoid large payloads on every request.",
+      "Sliding expiry (refresh the TTL on activity) vs absolute expiry (hard limit) are both security decisions.",
+      "If Redis is down, every user is logged out or can't log in; run it replicated and decide the failure behaviour.",
+      "One-time codes should be deleted on use (GETDEL) so they can't be replayed."
+     ],
+     "code": "# Spring Boot\n# implementation 'org.springframework.session:spring-session-data-redis'\nspring:\n  session:\n    timeout: 30m\n    redis.namespace: shop:session\n\n# one-time code\nSET otp:+919800000000 482913 EX 300 NX     # valid for 5 minutes\nGETDEL otp:+919800000000                   # read and delete atomically on use",
+     "pitfalls": [
+      "Huge session objects.",
+      "OTP codes that can be reused.",
+      "A single, unreplicated Redis holding every session."
+     ],
+     "quiz": [
+      {
+       "q": "Why store sessions in Redis?",
+       "right": "Any instance can serve any user, and sessions expire automatically",
+       "wrong": [
+        "It encrypts cookies",
+        "It removes the need for login",
+        "Sessions become permanent"
+       ],
+       "why": "App servers stay stateless."
+      },
+      {
+       "q": "Which command reads and deletes a one-time code atomically?",
+       "right": "GETDEL",
+       "wrong": [
+        "GET then DEL",
+        "EXPIRE",
+        "PERSIST"
+       ],
+       "why": "No window for a second use."
+      }
+     ],
+     "lang": "yaml"
+    },
+    {
+     "id": "redis-ratelimit",
+     "title": "Rate limiting with Redis",
+     "simple": "A turnstile with a counter that resets every minute; when it hits 100, it stops turning until the next minute. A sliding window remembers exact times instead, so no one can squeeze 200 people through at the minute boundary.",
+     "pro": "Fixed window: INCR a key per client per window and EXPIRE it; reject above the limit. Sliding window log: a sorted set of request timestamps, trimming old ones. Token bucket / GCRA: store tokens and last-refill time and update them atomically in a Lua script. Redis is shared across app instances, so limits are global.",
+     "inside": [
+      "Fixed windows allow bursts at the boundary (100 at 0:59 and 100 at 1:00).",
+      "A sorted-set sliding log is accurate but stores one entry per request; fine for low limits, heavy for high ones.",
+      "Token bucket / GCRA in Lua needs only one small key per client and handles bursts smoothly.",
+      "Do the check-and-increment atomically (INCR, or a Lua script); a GET-then-SET from the client lets concurrent requests slip through.",
+      "Libraries such as Bucket4j (with a Redis backend) or a gateway's built-in limiter save you from writing this by hand."
+     ],
+     "code": "# fixed window: 100 requests per minute per user\nINCR rl:user:42:202612231521\nEXPIRE rl:user:42:202612231521 60 NX      # set TTL once (Redis 7+)\n# reject if the INCR result > 100\n\n# sliding log with a sorted set\nZREMRANGEBYSCORE rl:user:42 0 (now_ms - 60000)\nZADD rl:user:42 now_ms request-id\nZCARD rl:user:42                           # requests in the last 60 s\nEXPIRE rl:user:42 60",
+     "pitfalls": [
+      "GET then SET from the application.",
+      "Per-instance in-memory limits in a multi-instance service.",
+      "Fixed windows where boundary bursts matter."
+     ],
+     "quiz": [
+      {
+       "q": "Weakness of a fixed-window limiter?",
+       "right": "Bursts at window boundaries can double the effective rate",
+       "wrong": [
+        "It can't expire",
+        "It needs Lua",
+        "It's not atomic"
+       ],
+       "why": "Sliding windows or token buckets smooth it out."
+      },
+      {
+       "q": "Why use Redis instead of an in-memory counter per instance?",
+       "right": "The limit is shared across all instances",
+       "wrong": [
+        "It's always faster",
+        "It encrypts counts",
+        "Counters can't live in memory"
+       ],
+       "why": "Ten instances with local counters allow ten times the limit."
+      }
+     ],
+     "lang": "bash"
+    },
+    {
+     "id": "redis-leaderboard",
+     "title": "Leaderboards and rankings",
+     "simple": "A scoreboard where every score update instantly slides the player into the right place, and you can ask 'who's in the top 10' or 'what's my rank' without re-sorting everyone.",
+     "pro": "Sorted sets map members to scores and keep them ordered: ZINCRBY to add points, ZREVRANGE for the top N, ZREVRANK for a member's position, ZRANGEBYSCORE for score bands. Updates are O(log n), so millions of players are fine.",
+     "inside": [
+      "Ties are ordered by member name (lexicographically); encode a tie-breaker into the score (e.g. score × 10^10 + (MAX_TIME - time)) if 'first to reach wins'.",
+      "Weekly or daily boards: one key per period (lb:2026-w52) with a TTL, or ZUNIONSTORE to combine periods.",
+      "Show 'players around me' with ZREVRANK then ZREVRANGE rank-5 rank+5.",
+      "Scores are 64-bit floats: integers are exact up to 2^53.",
+      "Store profile details in hashes and only ids in the sorted set; fetch names for the top 10 with a pipeline."
+     ],
+     "code": "ZINCRBY lb:2026-w52 120 \"player:asha\"\nZINCRBY lb:2026-w52 90  \"player:ravi\"\n\nZREVRANGE lb:2026-w52 0 9 WITHSCORES      # top 10\nZREVRANK lb:2026-w52 \"player:ravi\"        # 0-based rank\nZSCORE lb:2026-w52 \"player:ravi\"\n\n# players around ravi (rank r): ZREVRANGE lb:2026-w52 r-5 r+5 WITHSCORES\nEXPIRE lb:2026-w52 1209600                 # keep two weeks\nZUNIONSTORE lb:2026-dec 4 lb:2026-w49 lb:2026-w50 lb:2026-w51 lb:2026-w52",
+     "pitfalls": [
+      "Sorting all players in SQL on every page view.",
+      "Putting full profiles inside sorted-set members.",
+      "Ignoring tie-breaking rules."
+     ],
+     "quiz": [
+      {
+       "q": "Cost of updating one player's score in a sorted set?",
+       "right": "O(log n)",
+       "wrong": [
+        "O(n)",
+        "O(n log n)",
+        "O(1) always"
+       ],
+       "why": "Skip-list insertion is logarithmic."
+      },
+      {
+       "q": "Which command gives a member's position from the top?",
+       "right": "ZREVRANK",
+       "wrong": [
+        "ZRANK",
+        "ZCARD",
+        "ZSCORE"
+       ],
+       "why": "ZRANK counts from the lowest score."
+      }
+     ],
+     "lang": "bash"
+    },
+    {
+     "id": "redis-locks",
+     "title": "Distributed locks: SET NX and Redlock",
+     "simple": "A 'room occupied' sign that falls off by itself after 10 minutes, so a person who fainted inside doesn't lock everyone out forever. But if they wake up after 11 minutes, they might not realise someone else came in.",
+     "pro": "A simple Redis lock is SET lock:x <unique-token> NX PX 10000, released with a Lua check-and-delete. Redlock acquires the lock on a majority of independent Redis nodes. Both rely on timing, so for correctness-critical mutual exclusion use fencing tokens checked by the protected resource, or a consensus system (etcd, ZooKeeper) or database locks.",
+     "inside": [
+      "The TTL prevents deadlocks if a holder dies, but a holder paused longer than the TTL (GC pause, network stall) may keep working after another client got the lock.",
+      "A fencing token (a number that increases with every acquisition) lets the storage reject writes from a stale holder.",
+      "With a single Redis plus asynchronous replication, a failover can lose the lock key and grant it twice.",
+      "Redisson provides locks with a watchdog that extends the TTL while the holder is alive.",
+      "Often you don't need a distributed lock at all: a unique constraint, an atomic update or SELECT ... FOR UPDATE SKIP LOCKED in the database is simpler and safer."
+     ],
+     "code": "# acquire: unique token per holder, 10 s expiry\nSET lock:invoice-run 7c9e-uuid NX PX 10000\n# release only if still ours\nEVAL \"if redis.call('get',KEYS[1])==ARGV[1] then return redis.call('del',KEYS[1]) else return 0 end\" 1 lock:invoice-run 7c9e-uuid\n\n// Redisson in Java\nRLock lock = redisson.getLock(\"lock:invoice-run\");\nif (lock.tryLock(0, TimeUnit.SECONDS)) {      // watchdog keeps extending the lease\n    try { runInvoices(); } finally { lock.unlock(); }\n}",
+     "pitfalls": [
+      "DEL without checking ownership.",
+      "Treating a Redis lock as perfectly safe for money movements.",
+      "Locks without a TTL."
+     ],
+     "quiz": [
+      {
+       "q": "Why must lock values be unique per holder?",
+       "right": "So a client only deletes the lock it actually holds",
+       "wrong": [
+        "Redis requires unique values",
+        "To make SET faster",
+        "For logging only"
+       ],
+       "why": "Otherwise an expired holder could release someone else's lock."
+      },
+      {
+       "q": "What protects storage from a lock holder that resumed after its lease expired?",
+       "right": "Fencing tokens checked by the storage",
+       "wrong": [
+        "A longer TTL",
+        "More Redis nodes",
+        "Retries"
+       ],
+       "why": "Stale holders present an old, lower token."
+      }
+     ],
+     "lang": "bash"
+    },
+    {
+     "id": "redis-streams",
+     "title": "Pub/Sub and Streams",
+     "simple": "Pub/Sub is a radio broadcast: if you weren't listening, you missed it. Streams are a logbook: entries stay, each reader keeps a bookmark, and a team can split the work and confirm each entry.",
+     "pro": "PUBLISH/SUBSCRIBE delivers messages to currently connected subscribers with no persistence. Streams (XADD, XREADGROUP, XACK) are an append-only log with ids, consumer groups, acknowledgements and a pending list for redelivery: a lightweight message queue inside Redis.",
+     "inside": [
+      "Pub/Sub is fire-and-forget: disconnected subscribers lose messages. Good for cache-invalidation broadcasts and live notifications.",
+      "Stream entry ids are time-based (ms-seq), so you can read ranges by time.",
+      "Consumer groups split entries among consumers; unacknowledged entries stay in the pending entries list (XPENDING) and can be claimed by another consumer (XAUTOCLAIM) after a timeout.",
+      "Cap stream length with XADD MAXLEN ~ 100000 or XTRIM, or memory grows forever.",
+      "For high-volume, long-retention event streaming across many teams, Kafka is the better fit; Redis Streams shine for modest, low-latency queues."
+     ],
+     "code": "# Pub/Sub: tell every app instance to drop a cached product\nPUBLISH cache-invalidate \"product:42\"\nSUBSCRIBE cache-invalidate\n\n# Streams with a consumer group\nXADD orders MAXLEN ~ 100000 * orderId 1001 total 3998\nXGROUP CREATE orders shipping $ MKSTREAM\nXREADGROUP GROUP shipping worker-1 COUNT 10 BLOCK 5000 STREAMS orders >\nXACK orders shipping 1734942000000-0\nXPENDING orders shipping                       # delivered but not acknowledged\nXAUTOCLAIM orders shipping worker-2 60000 0    # take over entries stuck > 60 s",
+     "pitfalls": [
+      "Using Pub/Sub for work that must not be lost.",
+      "Streams without MAXLEN trimming.",
+      "Never handling the pending entries list."
+     ],
+     "quiz": [
+      {
+       "q": "A subscriber was offline during a PUBLISH. What does it get when it reconnects?",
+       "right": "Nothing; Pub/Sub doesn't store messages",
+       "wrong": [
+        "The missed messages",
+        "Only the last one",
+        "An error"
+       ],
+       "why": "Use Streams if you need durability."
+      },
+      {
+       "q": "What does XACK do?",
+       "right": "Marks a stream entry as processed for a consumer group",
+       "wrong": [
+        "Deletes the stream",
+        "Publishes a message",
+        "Creates a group"
+       ],
+       "why": "Unacknowledged entries stay pending for redelivery."
+      }
+     ],
+     "lang": "bash"
+    }
+   ]
+  },
+  {
+   "id": "redis-ops",
+   "level": "ADVANCED",
+   "title": "Running Redis",
+   "emoji": "🛠️",
+   "blurb": "Persistence, replication, Sentinel, Cluster and performance.",
+   "topics": [
+    {
+     "id": "redis-persistence",
+     "title": "Persistence: RDB snapshots and AOF",
+     "simple": "Two ways to protect the whiteboard: take a photo every few minutes (RDB), or keep a diary of every change written as it happens (AOF). Photos are compact; the diary loses less.",
+     "pro": "RDB writes point-in-time snapshots by forking the process (copy-on-write) and saving the dataset to a compact file. AOF appends every write command to a log, fsynced always, every second (default) or by the OS. Many setups use both; AOF rewriting compacts the log in the background.",
+     "inside": [
+      "fork() is fast, but under heavy writes copy-on-write duplicates changed memory pages, so leave memory headroom (up to 2× in the worst case).",
+      "appendfsync everysec loses at most about one second of writes on a crash; always is safest and slowest.",
+      "Since Redis 7, AOF is a multi-part set (base + incremental files) managed by a manifest.",
+      "On restart, Redis loads the AOF if enabled (more complete) otherwise the RDB; large datasets take time to load, which affects recovery time.",
+      "Pure caches can run without persistence; then a restart means a cold cache and a burst of database load."
+     ],
+     "code": "# redis.conf\nsave 900 1 300 100 60 10000      # RDB: snapshot if N changes within T seconds\nappendonly yes\nappendfsync everysec              # lose at most ~1 s\naof-use-rdb-preamble yes          # faster rewrite + load\n\nBGSAVE                            # snapshot now (forks)\nINFO persistence | grep -E \"rdb_last_bgsave_status|aof_enabled|aof_rewrite_in_progress\"",
+     "pitfalls": [
+      "Running near max RAM with persistence on (fork copy-on-write pushes it over).",
+      "Assuming RDB alone loses nothing.",
+      "Forgetting that a cache restart without persistence hammers the database."
+     ],
+     "quiz": [
+      {
+       "q": "Which persistence mode typically loses the least data?",
+       "right": "AOF with appendfsync always",
+       "wrong": [
+        "RDB every 15 minutes",
+        "No persistence",
+        "Replication only"
+       ],
+       "why": "Each write is fsynced before acknowledging."
+      },
+      {
+       "q": "Why leave memory headroom when RDB snapshots run?",
+       "right": "Copy-on-write during fork duplicates pages changed while saving",
+       "wrong": [
+        "Snapshots are kept in RAM",
+        "AOF needs double memory",
+        "Keys are copied twice"
+       ],
+       "why": "Heavy writes during a snapshot grow memory."
+      }
+     ],
+     "lang": "bash"
+    },
+    {
+     "id": "redis-replication",
+     "title": "Replication and Sentinel failover",
+     "simple": "A head chef and an apprentice who copies every move. If the head chef falls ill, a manager (Sentinel) promotes the apprentice and tells the waiters where to go now.",
+     "pro": "A primary asynchronously streams its write commands to replicas; replicas can serve reads. Redis Sentinel monitors primaries, agrees by quorum when one is down, promotes a replica and tells clients the new address. Managed services (ElastiCache/MemoryDB, Azure Cache, Memorystore) handle this for you.",
+     "inside": [
+      "Replication is asynchronous: writes acknowledged by the primary but not yet replicated are lost on failover. WAIT numreplicas timeout narrows the gap for critical writes.",
+      "Replicas do a full sync (RDB transfer) on first connect or after falling too far behind the replication backlog, otherwise a partial resync.",
+      "Sentinel needs at least three instances in different failure domains to form a reliable quorum.",
+      "Clients must be Sentinel-aware (or use a managed endpoint) to follow the new primary after failover.",
+      "Reads from replicas can be stale; route read-your-own-write paths to the primary."
+     ],
+     "code": "# replica\nreplicaof 10.0.0.5 6379\nreplica-read-only yes\n\n# sentinel.conf (run 3 of these)\nsentinel monitor shop-cache 10.0.0.5 6379 2      # quorum of 2\nsentinel down-after-milliseconds shop-cache 5000\nsentinel failover-timeout shop-cache 60000\n\nINFO replication          # role, connected replicas, offsets\nWAIT 1 100                # block until 1 replica acknowledged, or 100 ms\n\n# Spring Boot\nspring.data.redis.sentinel.master: shop-cache\nspring.data.redis.sentinel.nodes: s1:26379,s2:26379,s3:26379",
+     "pitfalls": [
+      "One Sentinel (no quorum).",
+      "Clients hard-coded to the primary's IP.",
+      "Assuming no writes are lost on failover."
+     ],
+     "quiz": [
+      {
+       "q": "Is Redis replication synchronous by default?",
+       "right": "No, it's asynchronous",
+       "wrong": [
+        "Yes",
+        "Only for keys with TTLs",
+        "Only in Cluster mode"
+       ],
+       "why": "Recent writes can be lost on failover."
+      },
+      {
+       "q": "Why run three Sentinels?",
+       "right": "To form a reliable quorum that agrees the primary is down",
+       "wrong": [
+        "Each stores a third of the data",
+        "For faster reads",
+        "Sentinel requires exactly three"
+       ],
+       "why": "Avoids false failovers from one node's view."
+      }
+     ],
+     "lang": "yaml"
+    },
+    {
+     "id": "redis-cluster",
+     "title": "Redis Cluster and hash slots",
+     "simple": "A library split across 3 buildings. Every book's title is turned into a number from 0 to 16,383, and each building owns a range of numbers. Ask the wrong building and it tells you which one to go to.",
+     "pro": "Redis Cluster shards data across several primaries (each with replicas) using 16,384 hash slots: slot = CRC16(key) mod 16384. Clients learn the slot map and talk to the right node; a MOVED or ASK redirect corrects them. Multi-key operations only work when keys share a slot, which hash tags ({...}) guarantee.",
+     "inside": [
+      "Resharding moves slots between nodes online; keys in a moving slot are served with ASK redirects during migration.",
+      "Hash tags: only the part inside {} is hashed, so {cart:42}:items and {cart:42}:total land together.",
+      "Cluster mode has one logical database (no SELECT 1..15) and limits MULTI/EXEC, Lua and multi-key commands to one slot.",
+      "Failover is built in: replicas of a failed primary are promoted by a majority of primaries.",
+      "Too many hash tags on one value (e.g. {tenant:1} for a huge tenant) recreate a hot shard."
+     ],
+     "code": "redis-cli --cluster create 10.0.0.1:6379 10.0.0.2:6379 10.0.0.3:6379 \\\n  10.0.0.4:6379 10.0.0.5:6379 10.0.0.6:6379 --cluster-replicas 1\n\nCLUSTER KEYSLOT user:42                  # (integer) 7442\nCLUSTER KEYSLOT {cart:42}:items          # same slot as {cart:42}:total\n\n# wrong node -> redirect\nGET user:42\n(error) MOVED 7442 10.0.0.2:6379\n\nredis-cli -c                             # -c follows redirects\nMSET {cart:42}:items 3 {cart:42}:total 3998   # ok: same slot",
+     "pitfalls": [
+      "Multi-key commands across slots (CROSSSLOT errors).",
+      "A single giant hash tag that makes one shard hot.",
+      "Clients that don't support cluster redirects."
+     ],
+     "quiz": [
+      {
+       "q": "How many hash slots does Redis Cluster use?",
+       "right": "16,384",
+       "wrong": [
+        "1,024",
+        "65,536",
+        "One per node"
+       ],
+       "why": "slot = CRC16(key) mod 16384."
+      },
+      {
+       "q": "How do you keep related keys on the same node?",
+       "right": "Hash tags like {cart:42}",
+       "wrong": [
+        "Name them alphabetically",
+        "Use SELECT",
+        "Put them in one list"
+       ],
+       "why": "Only the tagged part is hashed."
+      }
+     ],
+     "lang": "bash"
+    },
+    {
+     "id": "redis-performance",
+     "title": "Performance: pipelining, big keys and latency",
+     "simple": "Sending one courier with fifty letters instead of fifty couriers with one letter each, and never asking the post office to re-sort its entire warehouse while customers queue.",
+     "pro": "Most Redis performance problems are round trips (fix with pipelining, MGET/MSET, Lua), slow commands that block the single thread (KEYS, big DEL, unbounded ranges), big keys, too many connections, and network latency. Use SLOWLOG, LATENCY DOCTOR and client-side metrics to find them.",
+     "inside": [
+      "Pipelining sends many commands without waiting for each reply; 1,000 commands become roughly one round trip.",
+      "UNLINK frees big keys in a background thread instead of blocking like DEL; lazyfree options do the same for expiry and eviction.",
+      "O(n) commands on big collections (HGETALL on a 1M-field hash, SMEMBERS, LRANGE 0 -1) block the server for the whole n.",
+      "Use connection pools (Lettuce shares one connection efficiently; Jedis needs a pool) and set client timeouts.",
+      "Keep Redis close to the app (same availability zone); cross-region round trips cost tens of milliseconds."
+     ],
+     "code": "SLOWLOG GET 10                     # slowest recent commands\nLATENCY DOCTOR\nredis-cli --latency -h cache.internal\n\nUNLINK huge:report:2025           # non-blocking delete\nHSCAN big:hash 0 COUNT 500        # instead of HGETALL on huge hashes\n\n// Java (Lettuce): pipeline 1,000 commands\nRedisAsyncCommands<String, String> async = connection.async();\nasync.setAutoFlushCommands(false);\nList<RedisFuture<?>> fs = new ArrayList<>();\nfor (String id : ids) fs.add(async.get(\"product:\" + id));\nasync.flushCommands();                         // one round trip\nLettuceFutures.awaitAll(Duration.ofSeconds(1), fs.toArray(new RedisFuture[0]));",
+     "pitfalls": [
+      "One GET per item in a loop over the network.",
+      "DEL on multi-GB keys.",
+      "HGETALL / SMEMBERS on unbounded collections."
+     ],
+     "quiz": [
+      {
+       "q": "Main benefit of pipelining?",
+       "right": "Fewer network round trips",
+       "wrong": [
+        "Atomicity",
+        "Persistence",
+        "Encryption"
+       ],
+       "why": "Pipelines don't make the batch atomic."
+      },
+      {
+       "q": "How do you delete a huge key without blocking Redis?",
+       "right": "UNLINK",
+       "wrong": [
+        "DEL",
+        "FLUSHDB",
+        "EXPIRE 0"
+       ],
+       "why": "Memory is freed in a background thread."
+      }
+     ],
+     "lang": "java"
+    }
+   ]
+  },
+  {
+   "id": "redis-expert",
+   "level": "EXPERT",
+   "title": "Designing with Redis",
+   "emoji": "🏗️",
+   "blurb": "Consistency, multi-level caches, data modelling and when not to use Redis.",
+   "topics": [
+    {
+     "id": "redis-consistency",
+     "title": "Cache consistency in distributed systems",
+     "simple": "Many shop branches each keep a price list on the wall. When head office changes a price, every branch must hear about it, and a branch that missed the message must not keep the old price forever.",
+     "pro": "Caches are eventually consistent copies. Strategies to keep them honest: delete-on-write plus TTLs, change data capture (Debezium reading the database log publishes invalidations), versioned keys, event-driven invalidation across services, and accepting bounded staleness where the business allows it.",
+     "inside": [
+      "Invalidation from the application misses writes made by other services, scripts or migrations; CDC from the database log catches all of them.",
+      "Ordering matters: an old invalidation arriving after a new write can evict a fresh value; versioned values (only write if the version is newer) avoid regressions.",
+      "Multi-instance local caches need a broadcast (Redis Pub/Sub, Kafka) to invalidate everywhere.",
+      "Decide per data type: product descriptions can be minutes stale; account balances and stock levels at checkout should read from the source.",
+      "Negative caching (remembering 'not found' briefly) protects the database from repeated misses for missing ids."
+     ],
+     "code": "# CDC-driven invalidation\npostgres WAL ──Debezium──▶ Kafka topic shop.public.products ──▶ cache-invalidator ──▶ DEL v1:product:<id>\n\n# version guard: only replace the cached value if newer (Lua)\nEVAL \"local v = redis.call('HGET', KEYS[1], 'version') if (not v) or tonumber(ARGV[1]) > tonumber(v) then redis.call('HSET', KEYS[1], 'version', ARGV[1], 'data', ARGV[2]) return 1 end return 0\" 1 product:42 17 \"{...}\"\n\n# negative cache for missing ids\nSET product:999:missing 1 EX 30",
+     "pitfalls": [
+      "Invalidating only from one service when many write the data.",
+      "Caching balances or stock used for decisions.",
+      "No negative caching for hot missing keys."
+     ],
+     "quiz": [
+      {
+       "q": "What catches writes made outside your application for invalidation?",
+       "right": "Change data capture from the database log",
+       "wrong": [
+        "Longer TTLs",
+        "More replicas",
+        "Pipelining"
+       ],
+       "why": "Every committed change appears in the log."
+      },
+      {
+       "q": "Why version cached values?",
+       "right": "So a late, older update can't overwrite a newer one",
+       "wrong": [
+        "To compress them",
+        "Redis needs versions",
+        "To speed up reads"
+       ],
+       "why": "Out-of-order events are normal in distributed systems."
+      }
+     ],
+     "lang": "text"
+    },
+    {
+     "id": "redis-multilevel",
+     "title": "Multi-level caching: local + Redis",
+     "simple": "A pocket notebook for the things you check every minute, the office whiteboard for things the team shares, and the archive for everything. Each level is slower but bigger and more shared.",
+     "pro": "Combine an in-process cache (L1: Caffeine, microseconds, per instance) with Redis (L2: shared, sub-millisecond over the network) in front of the database. L1 absorbs hot keys and Redis outages; L2 shares results across instances. Keep L1 TTLs short and invalidate via Pub/Sub.",
+     "inside": [
+      "L1 hit ≈ 100 ns, Redis hit ≈ 0.3–1 ms in the same zone, database query ≈ 1–20 ms: each level is roughly 10× slower.",
+      "L1 is duplicated in every instance, so memory × instances; keep it small and for the hottest keys.",
+      "Redis client-side caching (RESP3 tracking) lets the server push invalidations for keys a client has cached locally.",
+      "During a Redis outage, L1 plus circuit breakers keep the service degraded instead of down.",
+      "Measure hit ratio at each level; an L1 with a 5% hit rate only adds staleness."
+     ],
+     "code": "@Bean\nCacheManager cacheManager(RedisConnectionFactory cf) {\n    var l1 = new CaffeineCacheManager();\n    l1.setCaffeine(Caffeine.newBuilder().maximumSize(5_000).expireAfterWrite(Duration.ofSeconds(30)));\n    var l2 = RedisCacheManager.builder(cf)\n        .cacheDefaults(RedisCacheConfiguration.defaultCacheConfig().entryTtl(Duration.ofMinutes(10)))\n        .build();\n    return new TwoLevelCacheManager(l1, l2);        // your composite: check L1, then L2, then load\n}\n\n// on update: delete in Redis and broadcast so every instance clears L1\nredis.delete(\"product:\" + id);\nredis.convertAndSend(\"cache-invalidate\", \"product:\" + id);",
+     "pitfalls": [
+      "Long L1 TTLs without invalidation (instances disagree).",
+      "Big L1 caches multiplied across 50 pods.",
+      "No fallback behaviour when Redis is down."
+     ],
+     "quiz": [
+      {
+       "q": "What does an L1 in-process cache add over Redis alone?",
+       "right": "Microsecond hits and protection for hot keys and Redis outages",
+       "wrong": [
+        "Shared data across instances",
+        "Persistence",
+        "Transactions"
+       ],
+       "why": "It avoids the network entirely."
+      },
+      {
+       "q": "How do instances learn to drop an L1 entry after an update?",
+       "right": "A broadcast such as Redis Pub/Sub",
+       "wrong": [
+        "They poll the database every second",
+        "TTL only, always",
+        "They can't"
+       ],
+       "why": "Every instance subscribes and evicts locally."
+      }
+     ],
+     "lang": "java"
+    },
+    {
+     "id": "redis-modelling",
+     "title": "Modelling data in Redis",
+     "simple": "Planning a pantry around the meals you cook: the spice rack sits by the stove because that's how you use it. In Redis you design keys around the questions you'll ask, not around tables.",
+     "pro": "Redis has no query planner or secondary indexes by default: you build access paths yourself with keys and data structures (a hash per object, a sorted set as an index by date or score, a set for tags). Design from the access patterns; duplicate data deliberately; keep each operation O(1) or O(log n).",
+     "inside": [
+      "A secondary index is just another structure you maintain on every write (e.g. ZADD orders:by-customer:42 <timestamp> <orderId>), ideally in the same transaction or script.",
+      "Redis Query Engine (in Redis 8 / Redis Stack) adds secondary indexing and full-text and vector search over hashes and JSON.",
+      "Name keys predictably (entity:id:aspect) so they can be found, scanned and expired consistently.",
+      "Memory is the budget: estimate bytes per key × keys before choosing structures; small hashes are very compact.",
+      "If the data needs ad-hoc queries, joins or strong durability, it belongs in a database, with Redis as a cache or index."
+     ],
+     "code": "# an order as a hash, plus indexes you maintain yourself\nMULTI\nHSET order:1001 customer 42 total 3998 status PAID created 1767171000\nZADD orders:by-customer:42 1767171000 1001      # newest orders for a customer\nSADD orders:status:PAID 1001\nEXEC\n\n# 'last 10 orders of customer 42'\nZREVRANGE orders:by-customer:42 0 9\n\n# with the query engine (Redis 8)\nFT.CREATE idx:orders ON HASH PREFIX 1 order: SCHEMA status TAG total NUMERIC SORTABLE\nFT.SEARCH idx:orders \"@status:{PAID} @total:[1000 +inf]\" LIMIT 0 10",
+     "pitfalls": [
+      "Expecting SQL-like queries on plain Redis.",
+      "Forgetting to update hand-made indexes on every write and delete.",
+      "Treating Redis as the system of record for critical data without a plan."
+     ],
+     "quiz": [
+      {
+       "q": "How do you find 'latest orders for customer 42' in plain Redis?",
+       "right": "Maintain a sorted set index keyed by customer, scored by time",
+       "wrong": [
+        "SCAN all order keys",
+        "Use a SQL query",
+        "Redis does it automatically"
+       ],
+       "why": "You design access paths up front."
+      },
+      {
+       "q": "When does data belong in a database rather than Redis?",
+       "right": "When it needs ad-hoc queries, joins or strong durability",
+       "wrong": [
+        "When it's small",
+        "When it's read often",
+        "Never"
+       ],
+       "why": "Redis is a superb cache and index, not a general database."
+      }
+     ],
+     "lang": "bash"
+    }
+   ]
+  }
+ ]
+}

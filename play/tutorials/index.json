@@ -1,0 +1,326 @@
+{
+ "format": 1,
+ "version": 6,
+ "tracks": [
+  {
+   "id": "java",
+   "title": "Java",
+   "emoji": "☕",
+   "color": "#E76F00",
+   "stages": [
+    "SETUP",
+    "FEATURES"
+   ],
+   "blurb": "The language from first program to JVM internals, concurrency, performance and production.",
+   "file": "java_tutorial.json",
+   "version": 1,
+   "topics": 84
+  },
+  {
+   "id": "spring",
+   "title": "Spring Boot",
+   "emoji": "🌱",
+   "color": "#6DB33F",
+   "stages": [
+    "SETUP",
+    "FEATURES"
+   ],
+   "blurb": "Build production services the way most Java teams do: beans, REST, data, security, testing and what happens inside.",
+   "file": "tutorials/spring.json",
+   "version": 1,
+   "topics": 27
+  },
+  {
+   "id": "api",
+   "title": "REST and API design",
+   "emoji": "🔌",
+   "color": "#00B4D8",
+   "stages": [
+    "HLD",
+    "FEATURES"
+   ],
+   "blurb": "HTTP from the wire up, designing clean endpoints, and making APIs safe, fast and easy to evolve.",
+   "file": "tutorials/api.json",
+   "version": 1,
+   "topics": 22
+  },
+  {
+   "id": "sql",
+   "title": "SQL and PostgreSQL",
+   "emoji": "🐘",
+   "color": "#4F8FD6",
+   "stages": [
+    "LLD",
+    "FEATURES"
+   ],
+   "blurb": "Query and design relational data, then see how PostgreSQL stores, indexes, locks and scales it.",
+   "file": "tutorials/sql.json",
+   "version": 1,
+   "topics": 29
+  },
+  {
+   "id": "jpa",
+   "title": "JPA and Hibernate",
+   "emoji": "🗄️",
+   "color": "#BCAE79",
+   "stages": [
+    "FEATURES"
+   ],
+   "blurb": "Map Java objects to tables with Spring Data JPA, and understand the persistence context, fetching and performance traps.",
+   "file": "tutorials/jpa.json",
+   "version": 1,
+   "topics": 21
+  },
+  {
+   "id": "git",
+   "title": "Git",
+   "emoji": "🌿",
+   "color": "#F05133",
+   "stages": [
+    "SETUP",
+    "CICD"
+   ],
+   "blurb": "Version control from first commit to rebasing, recovering lost work and how Git stores everything inside.",
+   "file": "tutorials/git.json",
+   "version": 1,
+   "topics": 19
+  },
+  {
+   "id": "redis",
+   "title": "Redis and caching",
+   "emoji": "🧠",
+   "color": "#DC382D",
+   "stages": [
+    "HLD",
+    "FEATURES"
+   ],
+   "blurb": "The in-memory data store behind caches, sessions, rate limits and leaderboards, and the caching patterns that keep data fresh.",
+   "file": "tutorials/redis.json",
+   "version": 1,
+   "topics": 20
+  },
+  {
+   "id": "mongo",
+   "title": "MongoDB",
+   "emoji": "🍃",
+   "color": "#47A248",
+   "stages": [
+    "LLD",
+    "FEATURES"
+   ],
+   "blurb": "Document databases from first insert to schema design, indexes, aggregation, transactions, replica sets and sharding.",
+   "file": "tutorials/mongo.json",
+   "version": 1,
+   "topics": 18
+  },
+  {
+   "id": "kafka",
+   "title": "Apache Kafka",
+   "emoji": "📨",
+   "color": "#8E9BB0",
+   "stages": [
+    "HLD",
+    "FEATURES"
+   ],
+   "blurb": "Event streaming from topics and partitions to delivery guarantees, consumer groups, Kafka Streams and running clusters.",
+   "file": "tutorials/kafka.json",
+   "version": 1,
+   "topics": 18
+  },
+  {
+   "id": "micro",
+   "title": "Microservice patterns",
+   "emoji": "🧩",
+   "color": "#9B5DE5",
+   "stages": [
+    "HLD",
+    "LLD"
+   ],
+   "blurb": "When to split a system, how services talk, keep data consistent without distributed transactions, and survive failures.",
+   "file": "tutorials/micro.json",
+   "version": 1,
+   "topics": 18
+  },
+  {
+   "id": "linux",
+   "title": "Linux and networking",
+   "emoji": "🐧",
+   "color": "#F4BC00",
+   "stages": [
+    "INFRA",
+    "OPERATE"
+   ],
+   "blurb": "The shell, processes, files and permissions, then how packets travel: IP, TCP, DNS, TLS and debugging a server at 3 AM.",
+   "file": "tutorials/linux.json",
+   "version": 1,
+   "topics": 16
+  },
+  {
+   "id": "docker",
+   "title": "Docker and containers",
+   "emoji": "🐳",
+   "color": "#2496ED",
+   "stages": [
+    "INFRA",
+    "SETUP"
+   ],
+   "blurb": "Package any app with everything it needs: images, layers, Dockerfiles, networking, Compose, security and small, fast builds.",
+   "file": "tutorials/docker.json",
+   "version": 1,
+   "topics": 15
+  },
+  {
+   "id": "k8s",
+   "title": "Kubernetes",
+   "emoji": "☸️",
+   "color": "#326CE5",
+   "stages": [
+    "INFRA",
+    "OPERATE"
+   ],
+   "blurb": "Run containers at scale: pods, deployments, services, config, scaling, networking, storage and what the control plane really does.",
+   "file": "tutorials/k8s.json",
+   "version": 1,
+   "topics": 17
+  },
+  {
+   "id": "cicd",
+   "title": "CI/CD and GitHub Actions",
+   "emoji": "🚚",
+   "color": "#2DA44E",
+   "stages": [
+    "CICD",
+    "TESTING"
+   ],
+   "blurb": "Automate build, test and release: pipelines, GitHub Actions, artifacts, deployment strategies and secure supply chains.",
+   "file": "tutorials/cicd.json",
+   "version": 1,
+   "topics": 15
+  },
+  {
+   "id": "aws",
+   "title": "AWS cloud",
+   "emoji": "☁️",
+   "color": "#FF9900",
+   "stages": [
+    "INFRA",
+    "OPERATE"
+   ],
+   "blurb": "The AWS building blocks behind most production systems, from Cloud Practitioner basics to networking, containers, data, security and cost.",
+   "file": "tutorials/aws.json",
+   "version": 1,
+   "topics": 16
+  },
+  {
+   "id": "security",
+   "title": "Application security",
+   "emoji": "🛡️",
+   "color": "#E63946",
+   "stages": [
+    "FEATURES",
+    "OPERATE"
+   ],
+   "blurb": "Build software attackers can't easily break: the OWASP Top 10, authentication, crypto done right, secrets, threat modelling and incident response.",
+   "file": "tutorials/security.json",
+   "version": 1,
+   "topics": 17
+  },
+  {
+   "id": "observability",
+   "title": "Observability and SRE",
+   "emoji": "📡",
+   "color": "#F77F00",
+   "stages": [
+    "OBSERVE",
+    "OPERATE"
+   ],
+   "blurb": "Know what your system is doing: logs, metrics, traces, OpenTelemetry, SLOs and error budgets, alerting, on-call and incident reviews.",
+   "file": "tutorials/observability.json",
+   "version": 1,
+   "topics": 15
+  },
+  {
+   "id": "testing",
+   "title": "Testing strategy",
+   "emoji": "🧪",
+   "color": "#06D6A0",
+   "stages": [
+    "TESTING",
+    "FEATURES"
+   ],
+   "blurb": "Write tests that catch real bugs and stay fast: unit, integration and contract tests, test doubles, TDD, mutation testing and testing in production.",
+   "file": "tutorials/testing.json",
+   "version": 1,
+   "topics": 15
+  },
+  {
+   "id": "sysdesign",
+   "title": "System design fundamentals",
+   "emoji": "🏛️",
+   "color": "#7209B7",
+   "stages": [
+    "REQUIREMENTS",
+    "HLD"
+   ],
+   "blurb": "Think like an architect: requirements and estimates, scaling, caching, partitioning, consistency trade-offs, and classic designs step by step.",
+   "file": "tutorials/sysdesign.json",
+   "version": 1,
+   "topics": 15
+  },
+  {
+   "id": "kotlin",
+   "title": "Kotlin",
+   "emoji": "🟣",
+   "color": "#7F52FF",
+   "stages": [
+    "SETUP",
+    "FEATURES"
+   ],
+   "blurb": "The modern JVM language: null safety, concise classes, coroutines, and Kotlin with Spring Boot.",
+   "file": "tutorials/kotlin.json",
+   "version": 1,
+   "topics": 16
+  },
+  {
+   "id": "react",
+   "title": "React + TypeScript",
+   "emoji": "⚛️",
+   "color": "#38BDF8",
+   "stages": [
+    "FEATURES"
+   ],
+   "blurb": "The front end that talks to your Spring APIs: typed components, state, data fetching, rendering and shipping.",
+   "file": "tutorials/react.json",
+   "version": 1,
+   "topics": 16
+  },
+  {
+   "id": "dsa",
+   "title": "Data structures & algorithms",
+   "emoji": "🧮",
+   "color": "#F59E0B",
+   "stages": [
+    "LLD",
+    "TESTING"
+   ],
+   "blurb": "Interview-ready DSA in Java: complexity, the core structures, and the patterns behind most coding questions.",
+   "file": "tutorials/dsa.json",
+   "version": 1,
+   "topics": 16
+  },
+  {
+   "id": "ai",
+   "title": "AI systems",
+   "emoji": "🤖",
+   "color": "#8B5CF6",
+   "stages": [
+    "HLD",
+    "FEATURES"
+   ],
+   "blurb": "Build and run LLM features: tokens, GPUs, batching, RAG, vector search, semantic caching and production guardrails.",
+   "file": "tutorials/ai.json",
+   "version": 1,
+   "topics": 16
+  }
+ ]
+}

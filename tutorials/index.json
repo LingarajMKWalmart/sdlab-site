@@ -1,6 +1,6 @@
 {
  "format": 1,
- "version": 5,
+ "version": 6,
  "tracks": [
   {
    "id": "java",
@@ -305,6 +305,20 @@
    ],
    "blurb": "Interview-ready DSA in Java: complexity, the core structures, and the patterns behind most coding questions.",
    "file": "tutorials/dsa.json",
+   "version": 1,
+   "topics": 16
+  },
+  {
+   "id": "ai",
+   "title": "AI systems",
+   "emoji": "🤖",
+   "color": "#8B5CF6",
+   "stages": [
+    "HLD",
+    "FEATURES"
+   ],
+   "blurb": "Build and run LLM features: tokens, GPUs, batching, RAG, vector search, semantic caching and production guardrails.",
+   "file": "tutorials/ai.json",
    "version": 1,
    "topics": 16
   }

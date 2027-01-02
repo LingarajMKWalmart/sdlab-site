@@ -1,6 +1,6 @@
 {
  "format": 1,
- "version": 1,
+ "version": 2,
  "chapters": [
   {
    "id": "ts-basics",
@@ -36,7 +36,8 @@
         "Line coverage numbers",
         "Variable names"
        ],
-       "why": "Then refactors don't break them needlessly."
+       "why": "Then refactors don't break them needlessly.",
+       "hint": "Think of what callers can observe."
       },
       {
        "q": "What makes a test flaky?",
@@ -46,10 +47,93 @@
         "Using assertions",
         "Running in CI"
        ],
-       "why": "Control these inputs."
+       "why": "Control these inputs.",
+       "hint": "Something differs between runs that the test doesn't control."
       }
      ],
-     "lang": "java"
+     "lang": "java",
+     "beginner": {
+      "steps": [
+       "You change code. Did anything else break?",
+       "An automated test runs your code with known inputs and checks the outcome.",
+       "Good tests check behaviour the outside world sees, not private details.",
+       "Run them on every change (CI), so breakages are caught in minutes.",
+       "Tests that pass or fail at random (flaky) teach everyone to ignore failures."
+      ],
+      "terms": [
+       {
+        "term": "Regression",
+        "means": "Something that used to work and broke."
+       },
+       {
+        "term": "Behaviour",
+        "means": "What the code promises its callers."
+       },
+       {
+        "term": "Flaky test",
+        "means": "A test that sometimes passes and sometimes fails with no code change."
+       },
+       {
+        "term": "CI",
+        "means": "Continuous integration: running builds and tests on every change."
+       }
+      ],
+      "mixup": {
+       "myth": "High code coverage means the code is well tested.",
+       "truth": "Coverage shows which lines ran, not whether any assertion would catch a wrong result. A test with no meaningful assertions gives 100% coverage and no safety."
+      }
+     },
+     "advanced": {
+      "tradeoffs": [
+       "Tests tied to implementation details break on harmless refactors; tests on behaviour survive them.",
+       "More tests aren't better if they're slow or flaky; a fast, trusted suite gets run.",
+       "Tests cost maintenance; focus on the rules that would hurt most if broken."
+      ],
+      "numbers": [
+       "A good unit suite runs in seconds; developers run it constantly when it does.",
+       "A test that fails 1% of the time fails every few runs of a 500-test suite containing several such tests."
+      ],
+      "story": {
+       "title": "100% coverage, broken discounts",
+       "broke": "A team had near-100% coverage. A refactor broke the discount calculation for orders over ₹10,000, and nothing failed.",
+       "found": "The tests executed the discount code but only asserted that no exception was thrown.",
+       "fixed": "Tests were rewritten to assert exact totals for boundary values (9,999, 10,000, 10,001), and mutation testing was added to find weak assertions."
+      },
+      "interview": [
+       {
+        "q": "What makes a good automated test?",
+        "a": "It checks one observable behaviour, fails for a real defect and explains which rule broke, doesn't break on harmless refactors, is deterministic and fast.",
+        "followUp": "How do you know a test could catch a defect?"
+       },
+       {
+        "q": "Why is testing implementation details harmful?",
+        "a": "It locks in how the code works rather than what it promises, so refactors break tests without breaking behaviour, and teams stop refactoring.",
+        "followUp": "Give an example of an implementation-coupled test."
+       }
+      ],
+      "quiz": [
+       {
+        "q": "A test passes whether the function returns 10 or 11. What's wrong?",
+        "right": "Its assertion can't tell correct from incorrect results",
+        "wrong": [
+         "It needs more mocks",
+         "It should use a bigger input",
+         "It should run in parallel"
+        ],
+        "why": "A test must distinguish the right answer from plausible wrong ones."
+       },
+       {
+        "q": "A refactor that keeps behaviour identical breaks 40 tests. What does it suggest?",
+        "right": "The tests check implementation details instead of behaviour",
+        "wrong": [
+         "The refactor must be wrong",
+         "Coverage is too low",
+         "The tests are too fast"
+        ],
+        "why": "Behaviour-focused tests survive internal changes."
+       }
+      ]
+     }
     },
     {
      "id": "ts-unit",
@@ -78,7 +162,8 @@
         "Only assertions, no setup",
         "A mocking framework"
        ],
-       "why": "Clear structure for every test."
+       "why": "Clear structure for every test.",
+       "hint": "Set up, do one thing, check."
       },
       {
        "q": "Best way to test the same rule with many inputs?",
@@ -88,10 +173,93 @@
         "One test with a loop and no messages",
         "Skip the boundaries"
        ],
-       "why": "Each case reports separately."
+       "why": "Each case reports separately.",
+       "hint": "Many inputs, one rule."
       }
      ],
-     "lang": "java"
+     "lang": "java",
+     "beginner": {
+      "steps": [
+       "Arrange: set up inputs that clearly separate right from wrong answers.",
+       "Act: call the one thing you're testing.",
+       "Assert: check the result against a value you worked out yourself, not by re-running the same algorithm.",
+       "Name the test after the rule: discount_isAppliedAbove10000.",
+       "For the same rule with many inputs, use a parameterised test."
+      ],
+      "terms": [
+       {
+        "term": "Arrange-Act-Assert",
+        "means": "The three parts of a clear test."
+       },
+       {
+        "term": "Parameterised test",
+        "means": "One test run with many input sets."
+       },
+       {
+        "term": "Fixture",
+        "means": "The data and objects a test sets up."
+       },
+       {
+        "term": "Assertion",
+        "means": "A check that fails the test if the outcome is wrong."
+       }
+      ],
+      "mixup": {
+       "myth": "Compute the expected value in the test with the same formula as the code.",
+       "truth": "Then a bug in the formula is copied into the expectation, and the test passes anyway. Work expected values out independently (by hand, or from a known example)."
+      }
+     },
+     "advanced": {
+      "tradeoffs": [
+       "Small focused tests pinpoint failures; big scenario tests cover flows but are harder to debug.",
+       "Boundary values (just below, at, just above) catch more bugs than random middle values.",
+       "Separate different behaviours into different tests instead of one test with many asserts."
+      ],
+      "numbers": [
+       "A unit test should run in milliseconds.",
+       "Three boundary cases often catch more than twenty random ones."
+      ],
+      "story": {
+       "title": "The test that copied the bug",
+       "broke": "A GST calculation test computed its expected value with the same helper as production. When the helper rounded the wrong way, both sides agreed and the test passed for months.",
+       "found": "An auditor found tax totals off by a paisa on many invoices.",
+       "fixed": "Tests now use hand-calculated expected values for known examples, including rounding edge cases."
+      },
+      "interview": [
+       {
+        "q": "How do you choose inputs for a unit test?",
+        "a": "Pick values that make a plausible bug visible: boundaries, zero, negative, empty, maximum, and combinations where the rule changes. Avoid inputs where a wrong implementation gives the same answer.",
+        "followUp": "Example for a 'free shipping over ₹500' rule?"
+       },
+       {
+        "q": "When should you parameterise tests?",
+        "a": "When many inputs follow the same rule (a table of cases). Different behaviours belong in separate, clearly named tests.",
+        "followUp": "How do you keep parameterised failures readable?"
+       }
+      ],
+      "quiz": [
+       {
+        "q": "Free shipping applies above ₹500. Which inputs are most useful?",
+        "right": "499, 500 and 501",
+        "wrong": [
+         "100, 1000 and 5000",
+         "Only 750",
+         "Random values"
+        ],
+        "why": "Boundaries reveal off-by-one and comparison mistakes."
+       },
+       {
+        "q": "A test's expected value comes from calling the same pricing method. Risk?",
+        "right": "A bug in the method is copied into the expectation",
+        "wrong": [
+         "The test runs slower",
+         "The test needs mocks",
+         "Nothing; it's standard practice"
+        ],
+        "why": "Expectations must be worked out independently."
+       }
+      ]
+     }
     },
     {
      "id": "ts-pyramid",
@@ -120,7 +288,8 @@
         "They're not allowed in CI",
         "They replace unit tests"
        ],
-       "why": "Keep them for critical journeys."
+       "why": "Keep them for critical journeys.",
+       "hint": "Think about speed and brittleness."
       },
       {
        "q": "Which tests catch SQL and JSON mapping bugs best?",
@@ -130,10 +299,93 @@
         "Manual tests only",
         "Load tests"
        ],
-       "why": "Mocks don't run your SQL."
+       "why": "Mocks don't run your SQL.",
+       "hint": "Which layer actually talks to the database and serialiser?"
       }
      ],
-     "lang": "text"
+     "lang": "text",
+     "beginner": {
+      "steps": [
+       "Many fast unit tests check logic.",
+       "Fewer integration tests check that your code works with real databases, HTTP and JSON.",
+       "A handful of end-to-end tests check the most important user journeys.",
+       "Each layer catches different bugs; mapping and SQL bugs need integration tests.",
+       "Shape the suite around where your bugs actually come from, not a diagram."
+      ],
+      "terms": [
+       {
+        "term": "Unit test",
+        "means": "Tests a small piece in isolation."
+       },
+       {
+        "term": "Integration test",
+        "means": "Tests your code with real dependencies like a database."
+       },
+       {
+        "term": "End-to-end test",
+        "means": "Tests a whole user journey through the real system."
+       },
+       {
+        "term": "Testing trophy",
+        "means": "An alternative shape emphasising integration tests."
+       }
+      ],
+      "mixup": {
+       "myth": "Unit tests with mocks cover everything, so integration tests are optional.",
+       "truth": "Mocks can't prove SQL, constraints, JSON mapping, transactions or security filters work. Those bugs only show up against real components."
+      }
+     },
+     "advanced": {
+      "tradeoffs": [
+       "Unit tests are fast and precise but can't see wiring problems.",
+       "End-to-end tests give the most confidence per test but are slow and flaky.",
+       "Services with little logic and lots of integration benefit from more integration tests."
+      ],
+      "numbers": [
+       "Typical: unit tests in milliseconds, integration in seconds, end-to-end in tens of seconds each.",
+       "A suite that takes over ~10 minutes stops being run before every push."
+      ],
+      "story": {
+       "title": "Green tests, broken JSON",
+       "broke": "A service had 900 unit tests with mocked repositories and serialisers. A field rename broke the JSON contract, and production clients failed.",
+       "found": "No test ever serialised a real response.",
+       "fixed": "They added MockMvc/WebTestClient tests that assert real JSON for key endpoints and Testcontainers tests for repositories."
+      },
+      "interview": [
+       {
+        "q": "How would you structure tests for a typical Spring Boot CRUD service?",
+        "a": "Unit tests for business rules; slice tests for controllers (MockMvc) and repositories (Testcontainers); a few full-context tests for wiring; a small set of end-to-end smoke tests for critical flows.",
+        "followUp": "Where do most bugs in such services come from?"
+       },
+       {
+        "q": "Why are end-to-end tests kept few?",
+        "a": "They're slow, depend on many systems, fail for environmental reasons, and are expensive to maintain. Use them for critical journeys only.",
+        "followUp": "How do you make the few you have reliable?"
+       }
+      ],
+      "quiz": [
+       {
+        "q": "A bug in a custom SQL query slipped through 500 unit tests. Which test would have caught it?",
+        "right": "A repository test against a real database",
+        "wrong": [
+         "Another unit test with a mocked repository",
+         "A UI test",
+         "A load test"
+        ],
+        "why": "Only a real database runs the real SQL."
+       },
+       {
+        "q": "Your suite takes 45 minutes, mostly browser tests. First improvement?",
+        "right": "Move checks down to faster API or integration tests where possible",
+        "wrong": [
+         "Add more browser tests",
+         "Run tests only weekly",
+         "Delete all unit tests"
+        ],
+        "why": "Test each behaviour at the lowest level that can prove it."
+       }
+      ]
+     }
     }
    ]
   },
@@ -171,7 +423,8 @@
         "Never",
         "Only for getters"
        ],
-       "why": "Otherwise assert on outcomes."
+       "why": "Otherwise assert on outcomes.",
+       "hint": "The expected behaviour is the interaction itself."
       },
       {
        "q": "What is a fake?",
@@ -181,10 +434,93 @@
         "A null parameter",
         "A real database"
        ],
-       "why": "Fast and realistic enough."
+       "why": "Fast and realistic enough.",
+       "hint": "It actually works, just simply."
       }
      ],
-     "lang": "java"
+     "lang": "java",
+     "beginner": {
+      "steps": [
+       "A stub returns canned answers: 'the price service returns ₹500'.",
+       "A mock also records calls so you can verify them: 'an email was sent'.",
+       "A fake is a simple working version: an in-memory repository.",
+       "Use real objects where you can; replace a collaborator when its answers or effects define the scenario.",
+       "Verify a call only when the call itself is the requirement; otherwise assert the result."
+      ],
+      "terms": [
+       {
+        "term": "Stub",
+        "means": "Returns prepared answers."
+       },
+       {
+        "term": "Mock",
+        "means": "Records interactions for verification."
+       },
+       {
+        "term": "Fake",
+        "means": "A lightweight working implementation."
+       },
+       {
+        "term": "Spy",
+        "means": "A real object with some methods watched or replaced."
+       }
+      ],
+      "mixup": {
+       "myth": "Mock every dependency so the unit is isolated.",
+       "truth": "Over-mocking tests your mock setup, not your code, and breaks on refactors. Mock only what crosses a boundary (network, clock, email) or what defines the scenario; use real value objects and collections."
+      }
+     },
+     "advanced": {
+      "tradeoffs": [
+       "Mocks make tests fast and focused but can drift from real behaviour.",
+       "Fakes are reusable and realistic but must be maintained.",
+       "Strict stubbing (unused stubs fail the test) keeps setup honest."
+      ],
+      "numbers": [
+       "Mockito's strict stubs flag unnecessary stubbing, a sign the setup doesn't match the scenario.",
+       "Verifying every call couples the test to implementation order."
+      ],
+      "story": {
+       "title": "The test that mocked the bug away",
+       "broke": "A service test mocked the repository to return an order, then verified save() was called. The real query filtered out the order by tenant, so production never saved anything.",
+       "found": "Users reported updates disappearing; the unit test stayed green.",
+       "fixed": "The query got a Testcontainers repository test with two tenants, and the service test asserts the resulting state instead of the save() call."
+      },
+      "interview": [
+       {
+        "q": "When do you use verify() in a test?",
+        "a": "When the interaction is the requirement: an email is sent, an event is published, a payment client is called with the right amount. Otherwise assert the returned value or resulting state.",
+        "followUp": "How do you avoid brittle verifications?"
+       },
+       {
+        "q": "Mock or fake for a repository?",
+        "a": "A fake (in-memory) works well for service logic tests; a real database test is needed for the repository itself. Mocks with stubbed returns are fine for a narrow scenario.",
+        "followUp": "What can a fake repository never prove?"
+       }
+      ],
+      "quiz": [
+       {
+        "q": "A test verifies seven internal method calls in order. Problem?",
+        "right": "It breaks on harmless refactors without checking real behaviour",
+        "wrong": [
+         "It's too fast",
+         "It needs more mocks",
+         "It should use a spy"
+        ],
+        "why": "Assert outcomes unless the calls themselves are the requirement."
+       },
+       {
+        "q": "Checkout must send exactly one confirmation email. Best assertion?",
+        "right": "Verify the email client was called once with the order's details",
+        "wrong": [
+         "Assert the return value is not null",
+         "Check the log file",
+         "Count lines of code run"
+        ],
+        "why": "Here the interaction is the behaviour being promised."
+       }
+      ]
+     }
     },
     {
      "id": "ts-time",
@@ -213,7 +549,8 @@
         "Change the system clock",
         "Skip the test"
        ],
-       "why": "Time becomes an input."
+       "why": "Time becomes an input.",
+       "hint": "Move 'now' forward instead of waiting."
       },
       {
        "q": "What should replace Thread.sleep in async tests?",
@@ -223,10 +560,93 @@
         "System.exit",
         "Disabling the test"
        ],
-       "why": "Fast when ready, robust when slow."
+       "why": "Fast when ready, robust when slow.",
+       "hint": "Check repeatedly until true, with a limit."
       }
      ],
-     "lang": "java"
+     "lang": "java",
+     "beginner": {
+      "steps": [
+       "Code that reads the clock directly (Instant.now()) can't be tested at a chosen time.",
+       "Inject a java.time.Clock and use a fixed or movable clock in tests.",
+       "Give randomness a seed or inject the random source.",
+       "For async code, wait for a condition with a timeout (Awaitility), not Thread.sleep.",
+       "Make sure failures in background threads reach the test instead of vanishing."
+      ],
+      "terms": [
+       {
+        "term": "Clock",
+        "means": "A java.time object you can replace to control 'now'."
+       },
+       {
+        "term": "Seed",
+        "means": "A starting value that makes random numbers repeatable."
+       },
+       {
+        "term": "Awaitility",
+        "means": "A library for waiting on conditions in tests."
+       },
+       {
+        "term": "Race condition",
+        "means": "A bug depending on timing between threads."
+       }
+      ],
+      "mixup": {
+       "myth": "Thread.sleep(2000) before the assertion makes async tests reliable.",
+       "truth": "Sleeps are too short on a slow CI machine (flaky) and too long everywhere else (slow). Wait for the condition with a bounded timeout, and surface worker exceptions."
+      }
+     },
+     "advanced": {
+      "tradeoffs": [
+       "Injecting Clock adds a constructor parameter but makes time-based rules testable.",
+       "Concurrency tests need many iterations and controlled start points to expose races; they're still probabilistic.",
+       "Timezone-dependent code needs tests in different zones and across DST changes."
+      ],
+      "numbers": [
+       "Clock.fixed(Instant.parse(\"2027-01-31T23:59:59Z\"), ZoneOffset.UTC) pins 'now' exactly.",
+       "Awaitility defaults to polling every 100 ms up to a timeout you set."
+      ],
+      "story": {
+       "title": "Tests that failed on the 31st",
+       "broke": "Subscription tests passed every day except the 31st, when 'plus one month' logic hit shorter months.",
+       "found": "CI history showed failures only on specific dates.",
+       "fixed": "The service takes a Clock; parameterised tests now pin dates like Jan 31, Feb 28 and leap years."
+      },
+      "interview": [
+       {
+        "q": "How do you test code that depends on the current time?",
+        "a": "Inject java.time.Clock, use Clock.fixed or a mutable test clock, and test boundaries (end of month, DST, leap years, time zones).",
+        "followUp": "How would you test a job that runs at midnight?"
+       },
+       {
+        "q": "How do you test asynchronous behaviour reliably?",
+        "a": "Trigger the work, then wait for an observable outcome with a bounded timeout (Awaitility), propagate worker exceptions, and avoid fixed sleeps.",
+        "followUp": "What if the outcome is 'nothing happens'?"
+       }
+      ],
+      "quiz": [
+       {
+        "q": "A test must check that a token expires after 15 minutes. Best approach?",
+        "right": "Inject a Clock and advance it by 15 minutes",
+        "wrong": [
+         "Thread.sleep(900000)",
+         "Change the server's system time",
+         "Skip the test"
+        ],
+        "why": "A controllable clock makes time-based rules instant to test."
+       },
+       {
+        "q": "An async test sometimes fails on CI but passes locally. Likely cause?",
+        "right": "A fixed sleep that's too short on slower machines",
+        "wrong": [
+         "Too many assertions",
+         "JUnit is outdated",
+         "The method is private"
+        ],
+        "why": "Wait for the condition, don't guess the time."
+       }
+      ]
+     }
     },
     {
      "id": "ts-tdd",
@@ -255,7 +675,8 @@
         "Build, test, deploy",
         "Mock, stub, verify"
        ],
-       "why": "Fail, pass, clean up."
+       "why": "Fail, pass, clean up.",
+       "hint": "Three colour-coded steps."
       },
       {
        "q": "Why watch a new test fail first?",
@@ -265,10 +686,93 @@
         "Because JUnit requires it",
         "To generate coverage"
        ],
-       "why": "A never-failing test may test nothing."
+       "why": "A never-failing test may test nothing.",
+       "hint": "A test that can't fail proves nothing."
       }
      ],
-     "lang": "java"
+     "lang": "java",
+     "beginner": {
+      "steps": [
+       "Red: write a small test for behaviour that doesn't exist yet, and watch it fail.",
+       "Green: write the simplest code that makes it pass.",
+       "Refactor: clean up the code with the test as a safety net.",
+       "Repeat in tiny steps.",
+       "For a bug: first write a test that fails because of the bug, then fix it."
+      ],
+      "terms": [
+       {
+        "term": "TDD",
+        "means": "Test-driven development: test first, then code."
+       },
+       {
+        "term": "Red / green / refactor",
+        "means": "The three steps of the TDD loop."
+       },
+       {
+        "term": "Regression test",
+        "means": "A test that reproduces a past bug."
+       },
+       {
+        "term": "Baby steps",
+        "means": "Very small increments."
+       }
+      ],
+      "mixup": {
+       "myth": "If the new test passes immediately, that's a good sign.",
+       "truth": "A test that never failed may not be able to fail: wrong assertion, wrong setup, or testing the wrong thing. Seeing it fail for the right reason proves it can detect the problem."
+      }
+     },
+     "advanced": {
+      "tradeoffs": [
+       "TDD drives simple, testable designs but can feel slow for exploratory or UI-heavy work.",
+       "Test-first for bug fixes is almost always worth it.",
+       "Tiny steps reduce debugging but require discipline."
+      ],
+      "numbers": [
+       "Each red-green-refactor cycle is typically a few minutes.",
+       "A compilation error isn't 'red': the failure must come from the missing behaviour."
+      ],
+      "story": {
+       "title": "The bug fix that fixed nothing",
+       "broke": "A developer 'fixed' a rounding bug and added a test. It passed, but the bug was still in production next week.",
+       "found": "Reviewers found the test used an input the bug didn't affect.",
+       "fixed": "The team now requires bug-fix tests to be shown failing before the fix (in the PR description or CI history)."
+      },
+      "interview": [
+       {
+        "q": "How do you fix a bug using TDD?",
+        "a": "Reproduce it with a failing test at the smallest level that shows it, confirm it fails for the right reason, fix the code, see it pass, then refactor.",
+        "followUp": "What if the bug only appears under concurrency?"
+       },
+       {
+        "q": "When is TDD less useful?",
+        "a": "Highly exploratory work, UI layout, spikes, and code whose requirements are still unclear; write tests once the shape settles.",
+        "followUp": "How do you avoid untested spikes reaching production?"
+       }
+      ],
+      "quiz": [
+       {
+        "q": "You write a test for a missing feature and it passes immediately. What should you suspect?",
+        "right": "The test can't detect the missing behaviour",
+        "wrong": [
+         "The feature already exists, so stop",
+         "JUnit is broken",
+         "Nothing; ship it"
+        ],
+        "why": "Always see a new test fail for the right reason."
+       },
+       {
+        "q": "Your 'failing' test fails only because the class doesn't compile. Is that the red step?",
+        "right": "No; it must fail because the behaviour is wrong or missing",
+        "wrong": [
+         "Yes, any failure counts",
+         "Only in Java",
+         "Only for bug fixes"
+        ],
+        "why": "A setup or compile failure doesn't prove the assertion works."
+       }
+      ]
+     }
     }
    ]
   },
@@ -306,7 +810,8 @@
         "Mocks the database",
         "Speeds up queries"
        ],
-       "why": "No manual property wiring."
+       "why": "No manual property wiring.",
+       "hint": "It reads the container's details and configures Boot."
       },
       {
        "q": "Why prefer a real PostgreSQL container over H2?",
@@ -316,10 +821,93 @@
         "H2 can't run SQL",
         "PostgreSQL is in-memory"
        ],
-       "why": "Test against what you run."
+       "why": "Test against what you run.",
+       "hint": "Think about dialect, constraints and locking."
       }
      ],
-     "lang": "java"
+     "lang": "java",
+     "beginner": {
+      "steps": [
+       "Testcontainers starts real services (PostgreSQL, Kafka, Redis) in Docker for your tests.",
+       "Declare a container; with @ServiceConnection, Spring Boot wires its URL and credentials automatically.",
+       "Your repository tests now run real SQL with real constraints.",
+       "Reuse one container across test classes to save time.",
+       "Clean up data between tests, because committed rows persist."
+      ],
+      "terms": [
+       {
+        "term": "Testcontainers",
+        "means": "A library running throwaway containers for tests."
+       },
+       {
+        "term": "@ServiceConnection",
+        "means": "Boot annotation that configures connections from a container."
+       },
+       {
+        "term": "Container reuse",
+        "means": "Keeping a container alive across tests or runs."
+       },
+       {
+        "term": "Test isolation",
+        "means": "Tests not affecting each other's data."
+       }
+      ],
+      "mixup": {
+       "myth": "H2 in PostgreSQL mode is close enough for repository tests.",
+       "truth": "H2 emulates only part of PostgreSQL: JSONB, partial indexes, some functions, locking and isolation behave differently. Bugs pass in tests and fail in production. Test against the real engine."
+      }
+     },
+     "advanced": {
+      "tradeoffs": [
+       "Real containers are slower to start (seconds) but honest; share them across a suite.",
+       "Tests needing commit-time behaviour shouldn't rely on test-transaction rollback; clean data explicitly.",
+       "CI needs Docker (or a remote Testcontainers service)."
+      ],
+      "numbers": [
+       "A PostgreSQL container usually starts in a few seconds; reuse makes later tests near-instant.",
+       "Use the same major version as production (e.g. postgres:16)."
+      ],
+      "story": {
+       "title": "Passed on H2, failed on Postgres",
+       "broke": "An upsert using ON CONFLICT and a JSONB filter passed every H2-based test. In production it failed with syntax errors.",
+       "found": "The failing SQL was never run against PostgreSQL before release.",
+       "fixed": "Repository tests moved to a PostgreSQL Testcontainer matching production's version."
+      },
+      "interview": [
+       {
+        "q": "How do you set up integration tests with Testcontainers in Spring Boot?",
+        "a": "Add the Testcontainers modules, declare a static container (or a @TestConfiguration bean) with @ServiceConnection, share it across tests, apply migrations as in production, and clean data between tests.",
+        "followUp": "How do you keep the suite fast?"
+       },
+       {
+        "q": "Why not rely on @Transactional test rollback for cleanup?",
+        "a": "Rollback hides commit-time behaviour (deferred constraints, triggers, commit hooks) and doesn't undo work done by other threads or transactions started by the code under test.",
+        "followUp": "What cleanup would you use instead?"
+       }
+      ],
+      "quiz": [
+       {
+        "q": "A query using a PostgreSQL JSONB operator passes on H2 tests and fails in production. Fix?",
+        "right": "Run repository tests against a PostgreSQL container",
+        "wrong": [
+         "Add more H2 settings",
+         "Mock the repository",
+         "Remove the query"
+        ],
+        "why": "Only the real engine runs the real dialect."
+       },
+       {
+        "q": "Testcontainers tests take 40 s each because a new database starts per class. Improvement?",
+        "right": "Share one container across the suite",
+        "wrong": [
+         "Use H2 instead",
+         "Skip integration tests",
+         "Give Docker more disk"
+        ],
+        "why": "Container startup is the cost; reuse amortises it."
+       }
+      ]
+     }
     },
     {
      "id": "ts-api",
@@ -348,7 +936,8 @@
         "Build speed",
         "Logging format"
        ],
-       "why": "Clients handle errors programmatically."
+       "why": "Clients handle errors programmatically.",
+       "hint": "Clients build error handling on these."
       },
       {
        "q": "Why assert specific JSON fields rather than the whole string?",
@@ -358,10 +947,93 @@
         "JSON can't be compared",
         "MockMvc requires it"
        ],
-       "why": "Test the contract, not the formatting."
+       "why": "Test the contract, not the formatting.",
+       "hint": "New optional fields shouldn't break anything."
       }
      ],
-     "lang": "java"
+     "lang": "java",
+     "beginner": {
+      "steps": [
+       "Send real HTTP requests through the web layer (MockMvc, WebTestClient or a running server).",
+       "Check status codes, headers and the JSON fields clients depend on.",
+       "Test the error paths too: invalid input, not found, forbidden.",
+       "Assert specific fields rather than the entire JSON string.",
+       "A direct method call on the controller can't prove binding, validation or JSON."
+      ],
+      "terms": [
+       {
+        "term": "MockMvc",
+        "means": "Sends requests through Spring MVC without a real server."
+       },
+       {
+        "term": "WebTestClient",
+        "means": "A client for testing HTTP endpoints, reactive or not."
+       },
+       {
+        "term": "JSONPath",
+        "means": "A way to point at fields inside JSON."
+       },
+       {
+        "term": "Error path",
+        "means": "What the API does when something goes wrong."
+       }
+      ],
+      "mixup": {
+       "myth": "Comparing the whole JSON response string is the most thorough check.",
+       "truth": "It breaks on harmless additions and field order changes, and hides which field mattered. Assert the fields and types clients rely on, plus the absence of fields that must not leak."
+      }
+     },
+     "advanced": {
+      "tradeoffs": [
+       "MockMvc is fast and covers filters and validation; a running server also covers the real servlet container and networking.",
+       "Contract tests complement API tests by checking what each consumer uses.",
+       "Security tests must go through the real filter chain, asserting denial and that no effect happened."
+      ],
+      "numbers": [
+       "A MockMvc test typically runs in tens of milliseconds once the context is cached.",
+       "Test at least one happy path and the main error paths per endpoint."
+      ],
+      "story": {
+       "title": "The 200 that should have been 404",
+       "broke": "After a refactor, GET /orders/{id} returned 200 with an empty body for missing orders. The mobile app showed blank screens.",
+       "found": "No test covered the not-found path.",
+       "fixed": "Error-path tests now assert 404 with the ProblemDetail type for missing resources, and 403 for other users' orders."
+      },
+      "interview": [
+       {
+        "q": "How do you test a REST endpoint properly?",
+        "a": "Through the web layer with real JSON: valid request, validation errors, not found, unauthorised, forbidden (another user's resource), and the exact status, headers and key fields, asserting no side effects on denial.",
+        "followUp": "Which failure is most often untested?"
+       },
+       {
+        "q": "Why must security tests go through the filter chain?",
+        "a": "Authentication and authorisation happen in filters and method interceptors; calling a controller directly or faking a principal skips token validation and URL rules.",
+        "followUp": "What does @WithMockUser prove and not prove?"
+       }
+      ],
+      "quiz": [
+       {
+        "q": "A test calls controller.create(dto) directly with an invalid email and expects 400. Why is it wrong?",
+        "right": "Validation and status mapping only happen in the HTTP layer",
+        "wrong": [
+         "The email is actually valid",
+         "Controllers can't be called",
+         "It needs a mock database"
+        ],
+        "why": "Send the request through MockMvc to exercise binding and validation."
+       },
+       {
+        "q": "Which assertion survives adding an optional 'discount' field to the response?",
+        "right": "jsonPath(\"$.total\").value(499)",
+        "wrong": [
+         "Comparing the full JSON string",
+         "Asserting the response length",
+         "Asserting field order"
+        ],
+        "why": "Field-level assertions ignore compatible additions."
+       }
+      ]
+     }
     },
     {
      "id": "ts-contract",
@@ -390,7 +1062,8 @@
         "QA after release",
         "The database"
        ],
-       "why": "Providers verify all consumers' contracts."
+       "why": "Providers verify all consumers' contracts.",
+       "hint": "The side that uses the API writes down what it needs."
       },
       {
        "q": "What does a provider state like 'order ord_1 exists' do?",
@@ -400,10 +1073,93 @@
         "Mocks the consumer",
         "Starts Kafka"
        ],
-       "why": "Each interaction starts from a known state."
+       "why": "Each interaction starts from a known state.",
+       "hint": "It prepares the data the interaction expects."
       }
      ],
-     "lang": "java"
+     "lang": "java",
+     "beginner": {
+      "steps": [
+       "A consumer (the mobile app) relies on parts of a provider's API (the orders service).",
+       "The consumer writes a contract: 'GET /orders/1 returns id, total and status'.",
+       "The contract is shared (e.g. via a broker).",
+       "The provider's build verifies it still satisfies every consumer's contract.",
+       "A breaking change fails the provider's pipeline before it's deployed."
+      ],
+      "terms": [
+       {
+        "term": "Contract",
+        "means": "The expected requests and responses between two services."
+       },
+       {
+        "term": "Consumer-driven",
+        "means": "Contracts written from what consumers actually use."
+       },
+       {
+        "term": "Provider state",
+        "means": "Set-up data a contract interaction needs."
+       },
+       {
+        "term": "Pact",
+        "means": "A popular consumer-driven contract testing tool."
+       }
+      ],
+      "mixup": {
+       "myth": "End-to-end tests of all services together replace contract tests.",
+       "truth": "Full end-to-end environments are slow, flaky and hard to keep in sync. Contract tests check each pair independently and quickly, catching breaking changes at the provider's build."
+      }
+     },
+     "advanced": {
+      "tradeoffs": [
+       "Contracts catch interface breaks quickly but need a broker and discipline from both teams.",
+       "They verify shape and semantics agreed in the contract, not full business behaviour.",
+       "Over-specified contracts break on harmless provider changes."
+      ],
+      "numbers": [
+       "Contract verification runs in the provider's CI in seconds to minutes.",
+       "'Can I deploy?' checks in the broker block releases that break known consumers."
+      ],
+      "story": {
+       "title": "The mobile release that broke checkout",
+       "broke": "The orders team removed a field they thought unused. The mobile app used it, and checkout failed for every app user.",
+       "found": "No test connected the provider's change to the mobile app's expectations.",
+       "fixed": "They adopted Pact: the app publishes contracts, and the orders service's pipeline verifies them before deploying."
+      },
+      "interview": [
+       {
+        "q": "How do consumer-driven contract tests work?",
+        "a": "Consumers record expected interactions as contracts, publish them to a broker, and providers replay them against the real provider (with provider states for data) in CI, blocking deploys that break them.",
+        "followUp": "How do you handle a consumer that's deprecated?"
+       },
+       {
+        "q": "Contract tests or end-to-end tests?",
+        "a": "Contract tests for fast, independent verification of each API pair; a few end-to-end tests for critical journeys. Contracts scale better as services grow.",
+        "followUp": "What can contract tests not catch?"
+       }
+      ],
+      "quiz": [
+       {
+        "q": "A provider removes a field one consumer uses. Where do contract tests fail?",
+        "right": "In the provider's verification build",
+        "wrong": [
+         "In production",
+         "Only in the consumer's UI",
+         "Nowhere; contracts are docs"
+        ],
+        "why": "Verification replays consumer contracts against the provider."
+       },
+       {
+        "q": "What's a provider state for?",
+        "right": "Setting up the data a contract interaction expects",
+        "wrong": [
+         "Storing the provider's version",
+         "Load testing",
+         "Rate limiting"
+        ],
+        "why": "The provider must be in the right state to answer the recorded request."
+       }
+      ]
+     }
     }
    ]
   },
@@ -441,7 +1197,8 @@
         "The code is correct",
         "Coverage is 100%"
        ],
-       "why": "A gap in what tests check."
+       "why": "A gap in what tests check.",
+       "hint": "The change went unnoticed."
       },
       {
        "q": "Why is mutation score stronger than line coverage?",
@@ -451,10 +1208,93 @@
         "It counts more lines",
         "It ignores assertions"
        ],
-       "why": "Executed isn't the same as verified."
+       "why": "Executed isn't the same as verified.",
+       "hint": "One checks lines ran; the other checks tests notice changes."
       }
      ],
-     "lang": "java"
+     "lang": "java",
+     "beginner": {
+      "steps": [
+       "A mutation tool makes small changes to your code: > becomes >=, + becomes -.",
+       "It runs your tests against each changed version (a mutant).",
+       "If a test fails, the mutant is killed: your tests noticed.",
+       "If all tests pass, the mutant survived: your tests can't tell the difference.",
+       "Surviving mutants point to missing or weak assertions."
+      ],
+      "terms": [
+       {
+        "term": "Mutant",
+        "means": "A copy of your code with one small deliberate change."
+       },
+       {
+        "term": "Killed",
+        "means": "A test failed on the mutant, as it should."
+       },
+       {
+        "term": "Survived",
+        "means": "No test noticed the change."
+       },
+       {
+        "term": "PIT",
+        "means": "The main mutation testing tool for Java."
+       }
+      ],
+      "mixup": {
+       "myth": "100% line coverage means mutation testing is unnecessary.",
+       "truth": "Coverage only proves lines ran. Mutation testing shows whether tests would catch a wrong result, which is what you actually want from tests."
+      }
+     },
+     "advanced": {
+      "tradeoffs": [
+       "Mutation testing is slow (runs tests many times); run it on changed code or critical modules.",
+       "Some surviving mutants are equivalent (don't change behaviour) and can be ignored.",
+       "It's most valuable for business rules and calculations."
+      ],
+      "numbers": [
+       "PIT can run incrementally on changed classes to keep times reasonable.",
+       "A mutation score of 70–80% on core logic is a strong result."
+      ],
+      "story": {
+       "title": "Coverage 95%, mutation score 40%",
+       "broke": "A pricing module reported 95% coverage. PIT showed most mutants surviving: changing >= to > in the discount rule broke nothing.",
+       "found": "Tests only checked that prices were positive.",
+       "fixed": "They added boundary tests until key mutants were killed, then added PIT on the pricing module to CI."
+      },
+      "interview": [
+       {
+        "q": "What does mutation testing tell you that coverage doesn't?",
+        "a": "Whether tests detect behaviour changes. A surviving mutant means some change to the code wouldn't be caught, so assertions are missing or weak.",
+        "followUp": "How do you handle equivalent mutants?"
+       },
+       {
+        "q": "How would you introduce mutation testing without slowing CI?",
+        "a": "Run PIT on critical modules or only on changed code in PRs, run the full analysis nightly, and set thresholds only where they matter.",
+        "followUp": "Which modules would you start with?"
+       }
+      ],
+      "quiz": [
+       {
+        "q": "A mutant changing 'total > 500' to 'total >= 500' survives. What's missing?",
+        "right": "A test with total exactly 500",
+        "wrong": [
+         "More mocks",
+         "A faster CPU",
+         "A test with total 10,000"
+        ],
+        "why": "The boundary case is what distinguishes the two versions."
+       },
+       {
+        "q": "What does a killed mutant mean?",
+        "right": "At least one test failed on the changed code",
+        "wrong": [
+         "The code was deleted",
+         "Tests timed out",
+         "Coverage went down"
+        ],
+        "why": "Tests noticed the deliberate change, as intended."
+       }
+      ]
+     }
     },
     {
      "id": "ts-property",
@@ -483,7 +1323,8 @@
         "Deletes tests",
         "Compresses reports"
        ],
-       "why": "Simpler failures are easier to understand."
+       "why": "Simpler failures are easier to understand.",
+       "hint": "It turns a huge failing input into a tiny one."
       },
       {
        "q": "Which is a good property for a serializer?",
@@ -493,10 +1334,93 @@
         "Output is short",
         "It runs fast"
        ],
-       "why": "A round-trip property."
+       "why": "A round-trip property.",
+       "hint": "Going there and back should give what you started with."
       }
      ],
-     "lang": "java"
+     "lang": "java",
+     "beginner": {
+      "steps": [
+       "Instead of writing examples by hand, describe a rule that should always hold.",
+       "Example rule: decode(encode(x)) == x for any valid x.",
+       "The tool generates hundreds of random inputs and checks the rule.",
+       "When it finds a failure, it shrinks the input to the smallest failing case.",
+       "You add that case as a regular test too."
+      ],
+      "terms": [
+       {
+        "term": "Property",
+        "means": "A rule true for all valid inputs."
+       },
+       {
+        "term": "Generator",
+        "means": "Produces random inputs of a given kind."
+       },
+       {
+        "term": "Shrinking",
+        "means": "Simplifying a failing input to a minimal example."
+       },
+       {
+        "term": "jqwik",
+        "means": "A property-based testing library for Java."
+       }
+      ],
+      "mixup": {
+       "myth": "Random inputs make tests non-deterministic and flaky.",
+       "truth": "Property tools use seeds you can replay, and shrink failures to a minimal example you then keep as a normal test. They explore cases you'd never think to write."
+      }
+     },
+     "advanced": {
+      "tradeoffs": [
+       "Properties find edge cases humans miss, but good properties take thought to write.",
+       "Generators must produce valid inputs; too many rejected inputs make tests weak.",
+       "Combine with example tests for readability."
+      ],
+      "numbers": [
+       "Typical runs try 100–1,000 inputs per property.",
+       "Record the seed of a failing run to reproduce it exactly."
+      ],
+      "story": {
+       "title": "The serializer that lost emoji",
+       "broke": "Example tests of a custom CSV serializer used simple names. A property test with random strings found that names containing commas and emoji didn't round-trip.",
+       "found": "Shrinking reduced the failure to a one-character string.",
+       "fixed": "The escaping was fixed and the shrunk example became a permanent test."
+      },
+      "interview": [
+       {
+        "q": "What makes a good property?",
+        "a": "Round-trips (decode(encode(x)) == x), invariants (sorting keeps the same elements and produces order), comparisons with a simple reference implementation, and idempotence (f(f(x)) == f(x)).",
+        "followUp": "Give a property for a discount calculator."
+       },
+       {
+        "q": "When would you use property-based testing?",
+        "a": "For parsers, serialisers, calculations, data transformations and algorithms with clear invariants, where edge cases are many and hard to enumerate.",
+        "followUp": "How do you keep property tests reproducible?"
+       }
+      ],
+      "quiz": [
+       {
+        "q": "Which is a good property for a sort function?",
+        "right": "The output is ordered and contains the same elements as the input",
+        "wrong": [
+         "The output equals a hand-written list",
+         "The output is never empty",
+         "It runs under 1 ms"
+        ],
+        "why": "Invariants hold for every input."
+       },
+       {
+        "q": "A property test fails on a 300-element list. What will the tool usually do?",
+        "right": "Shrink it to a minimal failing input",
+        "wrong": [
+         "Delete the test",
+         "Retry until it passes",
+         "Skip the failing case"
+        ],
+        "why": "Shrinking produces the smallest counterexample."
+       }
+      ]
+     }
     },
     {
      "id": "ts-architecture",
@@ -525,7 +1449,8 @@
         "Database schemas",
         "Network traffic"
        ],
-       "why": "Rules run as normal tests."
+       "why": "Rules run as normal tests.",
+       "hint": "It reads compiled bytecode."
       },
       {
        "q": "How can you adopt architecture rules in legacy code?",
@@ -535,10 +1460,93 @@
         "Disable the rules",
         "Only apply them to tests"
        ],
-       "why": "Stop the decay, then pay it down."
+       "why": "Stop the decay, then pay it down.",
+       "hint": "Record today's violations so only new ones fail."
       }
      ],
-     "lang": "java"
+     "lang": "java",
+     "beginner": {
+      "steps": [
+       "Decide rules for your code structure: controllers don't call repositories directly; domain doesn't depend on web.",
+       "Write them as tests with ArchUnit.",
+       "ArchUnit reads compiled classes and checks their dependencies.",
+       "A violation fails the build, like any other test.",
+       "In old code, freeze existing violations and fail only on new ones."
+      ],
+      "terms": [
+       {
+        "term": "ArchUnit",
+        "means": "A library for testing architecture rules in Java."
+       },
+       {
+        "term": "Layer rule",
+        "means": "Which layers may depend on which."
+       },
+       {
+        "term": "Cycle",
+        "means": "Packages depending on each other in a loop."
+       },
+       {
+        "term": "Freezing",
+        "means": "Recording current violations so only new ones fail."
+       }
+      ],
+      "mixup": {
+       "myth": "Architecture rules belong in a wiki diagram.",
+       "truth": "Diagrams drift; nobody notices violations until the structure has decayed. Executable rules catch a wrong dependency in the pull request that introduces it."
+      }
+     },
+     "advanced": {
+      "tradeoffs": [
+       "Architecture tests protect structure cheaply but too-strict rules frustrate teams; encode the rules you actually care about.",
+       "Spring Modulith offers module verification for modular monoliths.",
+       "Freezing lets legacy code adopt rules gradually."
+      ],
+      "numbers": [
+       "ArchUnit rules run in seconds as normal unit tests.",
+       "Start with a few rules: no cycles, layer direction, no field injection."
+      ],
+      "story": {
+       "title": "The monolith nobody could split",
+       "broke": "Over three years, services in different modules called each other's repositories directly. Extracting the billing module took months of untangling.",
+       "found": "A dependency graph showed hundreds of cross-module calls into internal packages.",
+       "fixed": "They defined module boundaries with ArchUnit (and later Spring Modulith), froze existing violations, and reduced them sprint by sprint."
+      },
+      "interview": [
+       {
+        "q": "What architecture rules would you enforce in a Spring service?",
+        "a": "Layer direction (web → service → persistence), no cycles between packages, domain free of framework dependencies if that's your style, only module APIs used across modules, and coding conventions like no field injection.",
+        "followUp": "How would you introduce them to a legacy codebase?"
+       },
+       {
+        "q": "How do architecture tests help a modular monolith?",
+        "a": "They keep modules independent by forbidding access to other modules' internals, making later extraction into services feasible.",
+        "followUp": "What does Spring Modulith add?"
+       }
+      ],
+      "quiz": [
+       {
+        "q": "A developer makes a controller call a repository directly, against the team's rule. Where should it be caught?",
+        "right": "An ArchUnit test failing in CI",
+        "wrong": [
+         "A wiki page",
+         "A production alert",
+         "A yearly audit"
+        ],
+        "why": "Executable rules catch it in the pull request."
+       },
+       {
+        "q": "A legacy codebase has 300 violations of a new rule. How do you adopt it?",
+        "right": "Freeze existing violations and fail only on new ones",
+        "wrong": [
+         "Fix all 300 before merging anything",
+         "Skip the rule",
+         "Disable the test in CI"
+        ],
+        "why": "Freezing stops things getting worse while you pay down the rest."
+       }
+      ]
+     }
     }
    ]
   },
@@ -576,7 +1584,8 @@
         "Delete it silently",
         "Ignore failures in CI"
        ],
-       "why": "Keep trust in red builds."
+       "why": "Keep trust in red builds.",
+       "hint": "Isolate it visibly, then find the cause."
       },
       {
        "q": "What slows Spring Boot test suites a lot?",
@@ -586,10 +1595,93 @@
         "Parameterised tests",
         "Small test classes"
        ],
-       "why": "Each unique configuration starts a new context."
+       "why": "Each unique configuration starts a new context.",
+       "hint": "Each unique combination of mocks and properties creates a new context."
       }
      ],
-     "lang": "text"
+     "lang": "text",
+     "beginner": {
+      "steps": [
+       "A flaky test passes and fails without code changes.",
+       "Common causes: time, randomness, order between tests, shared data, async waits, external services.",
+       "Quarantine it visibly so it doesn't block everyone, but track it and fix it soon.",
+       "Find the root cause; don't just add retries.",
+       "Keep suites fast: reuse Spring contexts and containers, run tests in parallel where safe."
+      ],
+      "terms": [
+       {
+        "term": "Flaky test",
+        "means": "A test with non-deterministic results."
+       },
+       {
+        "term": "Quarantine",
+        "means": "Temporarily separating a flaky test from the blocking suite."
+       },
+       {
+        "term": "Test order dependence",
+        "means": "A test that relies on another running first."
+       },
+       {
+        "term": "Context caching",
+        "means": "Spring reusing an application context across tests."
+       }
+      ],
+      "mixup": {
+       "myth": "Retrying failed tests automatically fixes flakiness.",
+       "truth": "Retries hide the problem, slow the build and can mask real race conditions in production code. Use retries only as a temporary measure while fixing the cause."
+      }
+     },
+     "advanced": {
+      "tradeoffs": [
+       "Quarantine keeps the pipeline moving but risks tests being forgotten; give them owners and deadlines.",
+       "Parallel tests speed suites up but expose shared-state problems.",
+       "Fewer distinct Spring test configurations mean more context reuse and faster suites."
+      ],
+      "numbers": [
+       "Spring's test context cache holds up to 32 contexts by default.",
+       "Track flaky rate per test; anything above ~1% needs attention."
+      ],
+      "story": {
+       "title": "The test that failed when run last",
+       "broke": "A test passed alone but failed in the full suite about 10% of the time.",
+       "found": "Logs showed leftover rows from another test class that committed data and didn't clean up.",
+       "fixed": "Tests now create their own data with unique ids and clean committed data; a randomised test order in CI catches new order dependencies."
+      },
+      "interview": [
+       {
+        "q": "How do you deal with a flaky test?",
+        "a": "Reproduce (run many times, randomise order, slow the machine), find the nondeterminism (time, async, shared state, external calls), fix it properly, and quarantine visibly with an owner meanwhile.",
+        "followUp": "How do you find order-dependent tests?"
+       },
+       {
+        "q": "How do you speed up a slow Spring Boot test suite?",
+        "a": "Maximise context caching (shared configuration, fewer distinct @MockitoBean sets), use slices where they fit, share containers, parallelise safely, and push logic tests down to plain unit tests.",
+        "followUp": "How do you measure where time goes?"
+       }
+      ],
+      "quiz": [
+       {
+        "q": "A test fails 5% of the time. Best response?",
+        "right": "Quarantine it visibly and fix the root cause",
+        "wrong": [
+         "Add automatic retries and forget it",
+         "Delete it",
+         "Ignore the failures"
+        ],
+        "why": "Retries hide real problems; fixing the cause restores trust."
+       },
+       {
+        "q": "A suite starts 25 Spring contexts. Likely cause?",
+        "right": "Many test classes with different mock or property configurations",
+        "wrong": [
+         "Too many assertions",
+         "JUnit 5 is slow",
+         "The database is remote"
+        ],
+        "why": "Each unique configuration needs a new context."
+       }
+      ]
+     }
     },
     {
      "id": "ts-data",
@@ -618,7 +1710,8 @@
         "They encrypt data",
         "They replace assertions"
        ],
-       "why": "Readable, focused tests."
+       "why": "Readable, focused tests.",
+       "hint": "Only the fields that matter, with sensible defaults for the rest."
       },
       {
        "q": "What must happen before using production-derived data in tests?",
@@ -628,10 +1721,93 @@
         "Zip it",
         "Sort it"
        ],
-       "why": "Test systems are less protected."
+       "why": "Test systems are less protected.",
+       "hint": "Personal data must be changed so it can't be restored."
       }
      ],
-     "lang": "java"
+     "lang": "java",
+     "beginner": {
+      "steps": [
+       "Each test needs data: a customer, an order, a product.",
+       "Use builders with valid defaults: anOrder().withTotal(500).build().",
+       "Each test sets only the fields it cares about, so intent is clear.",
+       "Create unique ids per test to avoid clashes.",
+       "Never copy raw production data with personal details into tests."
+      ],
+      "terms": [
+       {
+        "term": "Test data builder",
+        "means": "A helper creating valid objects with overridable defaults."
+       },
+       {
+        "term": "Object Mother",
+        "means": "A class with named ready-made test objects."
+       },
+       {
+        "term": "Fixture",
+        "means": "The data a test starts from."
+       },
+       {
+        "term": "Masking",
+        "means": "Replacing sensitive values irreversibly."
+       }
+      ],
+      "mixup": {
+       "myth": "Share one big fixture file for all tests; it's less work.",
+       "truth": "Shared fixtures make tests depend on each other's data; changing one value breaks unrelated tests, and nobody knows which fields matter. Builders keep each test's data local and intentional."
+      }
+     },
+     "advanced": {
+      "tradeoffs": [
+       "Builders add code but make tests readable and resilient.",
+       "Realistic data finds more bugs but must be anonymised properly.",
+       "Large fixture datasets slow tests and hide intent."
+      ],
+      "numbers": [
+       "Generate unique identifiers (UUIDs or counters) per test to allow parallel runs.",
+       "Masked production samples should be irreversibly transformed (not just encrypted)."
+      ],
+      "story": {
+       "title": "Customer data in the test database",
+       "broke": "A team copied a production database dump into a shared test environment. A contractor's laptop with the test database was lost, exposing real customer data.",
+       "found": "The incident review found raw names, phone numbers and addresses in test data.",
+       "fixed": "Test data now comes from builders and synthetic generators; any production-derived data is masked irreversibly before leaving production."
+      },
+      "interview": [
+       {
+        "q": "How do you manage test data in a growing codebase?",
+        "a": "Builders with valid defaults per aggregate, unique ids per test, no shared mutable fixtures, synthetic data generators for volume, and masked production samples only under strict rules.",
+        "followUp": "How do builders help when a new required field is added?"
+       },
+       {
+        "q": "Can you use production data for testing?",
+        "a": "Only after irreversible masking or tokenisation of personal and sensitive fields, with access controls and legal approval; synthetic data is usually better.",
+        "followUp": "What's the difference between masking and encryption here?"
+       }
+      ],
+      "quiz": [
+       {
+        "q": "A new required field is added to Order. Tests using builders…",
+        "right": "Mostly keep working once the builder gets a default",
+        "wrong": [
+         "All break",
+         "Need a new database",
+         "Must be rewritten by hand"
+        ],
+        "why": "One default in the builder updates every test."
+       },
+       {
+        "q": "What must happen before production data is used in tests?",
+        "right": "Irreversibly mask or tokenise personal and sensitive fields",
+        "wrong": [
+         "Compress it",
+         "Encrypt it with a shared key",
+         "Nothing if the test DB is private"
+        ],
+        "why": "Masked data must not be restorable to real people."
+       }
+      ]
+     }
     },
     {
      "id": "ts-production",
@@ -660,7 +1836,8 @@
         "Reading data",
         "Using the network"
        ],
-       "why": "Only the primary version's actions count."
+       "why": "Only the primary version's actions count.",
+       "hint": "A copied request mustn't charge a real card or send a real email."
       },
       {
        "q": "Why mark synthetic production transactions clearly?",
@@ -670,10 +1847,93 @@
         "To hide them from monitoring",
         "Because tests require names"
        ],
-       "why": "Otherwise they create real-world effects."
+       "why": "Otherwise they create real-world effects.",
+       "hint": "Fake orders would otherwise be shipped and counted as sales."
       }
      ],
-     "lang": "text"
+     "lang": "text",
+     "beginner": {
+      "steps": [
+       "Some problems only appear with real traffic, data and infrastructure.",
+       "Synthetic checks: automated fake users run key journeys in production regularly.",
+       "Shadow traffic: copy real requests to a new version and compare results, without side effects.",
+       "Canary releases and feature flags limit how many users see a change.",
+       "Mark synthetic activity clearly so it doesn't ship parcels or count as revenue."
+      ],
+      "terms": [
+       {
+        "term": "Synthetic monitoring",
+        "means": "Scripted test journeys running in production."
+       },
+       {
+        "term": "Shadow traffic",
+        "means": "Copying real requests to a new version without using its responses."
+       },
+       {
+        "term": "Canary",
+        "means": "Releasing to a small share of users first."
+       },
+       {
+        "term": "Feature flag",
+        "means": "A switch to turn a feature on or off without deploying."
+       }
+      ],
+      "mixup": {
+       "myth": "Testing in production means skipping tests before release.",
+       "truth": "It complements pre-release testing with safeguards: small blast radius, fast rollback, clear monitoring and no real side effects from test activity."
+      }
+     },
+     "advanced": {
+      "tradeoffs": [
+       "Production checks catch environment issues tests can't, but need careful isolation of side effects.",
+       "Shadow traffic doubles load on the new version and needs comparison tooling.",
+       "Feature flags add code paths that must be cleaned up."
+      ],
+      "numbers": [
+       "Synthetic checks commonly run every 1–5 minutes per critical journey.",
+       "Canaries often start at 1–5% of traffic with automatic rollback on error-rate increases."
+      ],
+      "story": {
+       "title": "Test orders delivered to a real address",
+       "broke": "A synthetic checkout test in production used a real-looking address. Its orders were picked, packed and couriered daily for a month.",
+       "found": "The warehouse asked why one address ordered a phone charger every day.",
+       "fixed": "Synthetic orders now carry a flag that fulfilment, payments and analytics exclude, and use a provider test card."
+      },
+      "interview": [
+       {
+        "q": "How do you safely test in production?",
+        "a": "Canary and feature-flag rollouts with automated rollback, synthetic journeys with flagged test accounts, shadow traffic with side effects disabled, strong observability, and clear runbooks.",
+        "followUp": "Which side effects must shadow traffic avoid?"
+       },
+       {
+        "q": "What's the value of synthetic monitoring?",
+        "a": "It detects broken user journeys (login, checkout) even when real traffic is low, and from outside your network, before customers report them.",
+        "followUp": "How do you keep synthetic checks from polluting metrics?"
+       }
+      ],
+      "quiz": [
+       {
+        "q": "Shadow traffic is sent to a new payment service. What must it not do?",
+        "right": "Charge real cards or send real notifications",
+        "wrong": [
+         "Log requests",
+         "Compute results",
+         "Use CPU"
+        ],
+        "why": "Shadowed requests must have no real-world effects."
+       },
+       {
+        "q": "Synthetic production orders appear in sales reports. Fix?",
+        "right": "Flag them and exclude flagged orders from business metrics and fulfilment",
+        "wrong": [
+         "Stop monitoring",
+         "Run them at night only",
+         "Use bigger order values"
+        ],
+        "why": "Clear marking keeps test activity out of real processes."
+       }
+      ]
+     }
     }
    ]
   }

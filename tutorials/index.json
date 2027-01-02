@@ -1,6 +1,6 @@
 {
  "format": 1,
- "version": 11,
+ "version": 12,
  "tracks": [
   {
    "id": "java",
@@ -250,7 +250,7 @@
    ],
    "blurb": "Write tests that catch real bugs and stay fast: unit, integration and contract tests, test doubles, TDD, mutation testing and testing in production.",
    "file": "tutorials/testing.json",
-   "version": 1,
+   "version": 2,
    "topics": 15
   },
   {

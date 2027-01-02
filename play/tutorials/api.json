@@ -1,6 +1,6 @@
 {
  "format": 1,
- "version": 1,
+ "version": 2,
  "chapters": [
   {
    "id": "api-http",
@@ -36,7 +36,8 @@
         "Host",
         "Location"
        ],
-       "why": "Accept is what the client wants back."
+       "why": "Accept is what the client wants back.",
+       "hint": "It describes the body you're sending."
       },
       {
        "q": "Main improvement of HTTP/2 over HTTP/1.1?",
@@ -46,10 +47,94 @@
         "JSON support",
         "Statelessness"
        ],
-       "why": "Binary framing lets streams interleave on one TCP connection."
+       "why": "Binary framing lets streams interleave on one TCP connection.",
+       "hint": "Think about many requests at once over a single connection."
       }
      ],
-     "lang": "http"
+     "lang": "http",
+     "beginner": {
+      "steps": [
+       "The app sends a request: a method (GET), a path (/orders/7) and headers.",
+       "Headers carry extra information: Authorization (who you are), Content-Type (the body's format), Accept (what you want back).",
+       "A POST or PUT also carries a body, usually JSON.",
+       "The server replies with a status code (200, 404...), headers and usually a body.",
+       "All of this travels inside an encrypted TLS connection (HTTPS)."
+      ],
+      "terms": [
+       {
+        "term": "Method",
+        "means": "What you want to do: GET, POST, PUT, PATCH, DELETE."
+       },
+       {
+        "term": "Header",
+        "means": "A name-value line with extra information about the message."
+       },
+       {
+        "term": "Body",
+        "means": "The data being sent or returned."
+       },
+       {
+        "term": "Status code",
+        "means": "A three-digit number summarising the result."
+       }
+      ],
+      "mixup": {
+       "myth": "HTTP/2 is just HTTP/1.1 made faster somehow.",
+       "truth": "HTTP/2 changes how messages travel: many requests share one connection at once (multiplexing), with compressed headers. HTTP/3 goes further, running over QUIC (UDP) to avoid head-of-line blocking."
+      }
+     },
+     "advanced": {
+      "tradeoffs": [
+       "HTTP/2 and 3 cut latency for many small requests but make load balancing of long-lived connections trickier.",
+       "Keep-alive connections save TLS handshakes but hold server resources.",
+       "Large headers (cookies, tokens) are sent on every request; keep them small."
+      ],
+      "numbers": [
+       "A TLS 1.3 handshake costs one round trip; resumed sessions can use zero.",
+       "On mobile networks, each extra round trip often costs 50–150 ms.",
+       "Typical header size is under 1 KB; big cookies can push it past 8 KB, which some servers reject."
+      ],
+      "story": {
+       "title": "Every request became a 431",
+       "broke": "A marketing tool kept adding tracking cookies. Some users' cookie headers grew past 8 KB and the load balancer rejected every request with 431 Request Header Fields Too Large.",
+       "found": "Affected users shared a long list of cookies for the main domain.",
+       "fixed": "Tracking cookies moved to a separate subdomain, and header size got monitoring at the edge."
+      },
+      "interview": [
+       {
+        "q": "What happens when you type a URL and press enter?",
+        "a": "DNS lookup, TCP (or QUIC) connection, TLS handshake, HTTP request with method, path and headers, server processing (load balancer → app → database), response with status, headers and body, then the browser parses and fetches more resources.",
+        "followUp": "Where would you look if the page is slow?"
+       },
+       {
+        "q": "What does HTTP/2 improve and what does it not?",
+        "a": "It multiplexes many streams on one connection, compresses headers and removes the need for multiple connections. It doesn't fix packet loss blocking all streams on TCP, which HTTP/3 over QUIC addresses.",
+        "followUp": "When does HTTP/3 help most?"
+       }
+      ],
+      "quiz": [
+       {
+        "q": "A client sends JSON but the server says it can't parse the body. What header is probably wrong?",
+        "right": "Content-Type",
+        "wrong": [
+         "Accept",
+         "Cache-Control",
+         "Host"
+        ],
+        "why": "The server decides how to parse based on Content-Type."
+       },
+       {
+        "q": "A page loads 80 small files slowly over HTTP/1.1. What helps most?",
+        "right": "Serving them over HTTP/2 on one multiplexed connection",
+        "wrong": [
+         "Adding more cookies",
+         "Switching to POST",
+         "Returning 204 for each"
+        ],
+        "why": "HTTP/2 sends all requests in parallel over one connection."
+       }
+      ]
+     }
     },
     {
      "id": "api-methods",
@@ -78,7 +163,8 @@
         "POST",
         "HEAD"
        ],
-       "why": "It changes state, but repeating it leaves the same state."
+       "why": "It changes state, but repeating it leaves the same state.",
+       "hint": "Repeating it is harmless, but it still changes things."
       },
       {
        "q": "Why is retrying a timed-out POST risky?",
@@ -88,10 +174,93 @@
         "It always returns 500",
         "Browsers block it"
        ],
-       "why": "Use an idempotency key to make retries safe."
+       "why": "Use an idempotency key to make retries safe.",
+       "hint": "The first attempt may have worked even though you got no reply."
       }
      ],
-     "lang": "http"
+     "lang": "http",
+     "beginner": {
+      "steps": [
+       "GET reads data and changes nothing.",
+       "POST creates something or starts an action; doing it twice may create two.",
+       "PUT replaces a resource with what you send; doing it twice leaves the same result.",
+       "PATCH changes part of a resource.",
+       "DELETE removes it; deleting twice leaves it deleted."
+      ],
+      "terms": [
+       {
+        "term": "Safe",
+        "means": "Doesn't change anything on the server (GET, HEAD)."
+       },
+       {
+        "term": "Idempotent",
+        "means": "Repeating it has the same effect as doing it once."
+       },
+       {
+        "term": "PATCH",
+        "means": "A partial update."
+       },
+       {
+        "term": "HEAD / OPTIONS",
+        "means": "Get only headers / ask what's allowed."
+       }
+      ],
+      "mixup": {
+       "myth": "GET requests are fine for small actions like /deleteItem?id=7.",
+       "truth": "Browsers, crawlers, link previews and caches freely repeat or prefetch GETs. An action behind a GET can run by accident. Use POST or DELETE for changes."
+      }
+     },
+     "advanced": {
+      "tradeoffs": [
+       "Idempotent methods are safe to retry automatically; POST needs idempotency keys for safe retries.",
+       "PUT requires sending the whole resource; PATCH is smaller but needs a clear merge format.",
+       "Tunnelling everything through POST is simple but loses caching and clear semantics."
+      ],
+      "numbers": [
+       "Clients and proxies may retry idempotent requests automatically on connection errors.",
+       "JSON Merge Patch (RFC 7386) and JSON Patch (RFC 6902) are the two common PATCH formats."
+      ],
+      "story": {
+       "title": "The link preview that cancelled orders",
+       "broke": "An email contained a link 'Cancel order' pointing to GET /orders/7/cancel. An email security scanner opened links to check them, and orders were cancelled before customers read the email.",
+       "found": "Cancellations came from scanner IP addresses seconds after the emails were sent.",
+       "fixed": "The link now opens a confirmation page, and the cancel action is a POST from that page."
+      },
+      "interview": [
+       {
+        "q": "Which HTTP methods are idempotent and why does it matter?",
+        "a": "GET, HEAD, PUT, DELETE, OPTIONS are idempotent; POST and PATCH generally aren't. It decides what clients, proxies and your own retry logic may safely repeat after a timeout.",
+        "followUp": "How do you make a POST safely retryable?"
+       },
+       {
+        "q": "PUT or PATCH for updating a user's phone number?",
+        "a": "PATCH, sending only the changed field, avoids overwriting fields another client changed. PUT would need the full object and risks lost updates without concurrency control.",
+        "followUp": "How would you prevent lost updates with PATCH?"
+       }
+      ],
+      "quiz": [
+       {
+        "q": "A mobile client retries after a timeout. Which request is risky to repeat without extra care?",
+        "right": "POST /payments",
+        "wrong": [
+         "GET /payments/7",
+         "PUT /users/7/avatar",
+         "DELETE /cart/items/3"
+        ],
+        "why": "A repeated POST may charge twice."
+       },
+       {
+        "q": "Which method should mark a notification as read?",
+        "right": "PATCH or POST, not GET",
+        "wrong": [
+         "GET /notifications/7/read",
+         "HEAD",
+         "OPTIONS"
+        ],
+        "why": "Changing state via GET invites accidental repeats by crawlers and prefetchers."
+       }
+      ]
+     }
     },
     {
      "id": "api-status",
@@ -120,7 +289,8 @@
         "500",
         "200 with an empty body"
        ],
-       "why": "They're authenticated; the server either refuses or hides it."
+       "why": "They're authenticated; the server either refuses or hides it.",
+       "hint": "Should you reveal that the order exists at all?"
       },
       {
        "q": "Which status tells clients they may retry after waiting?",
@@ -130,10 +300,94 @@
         "404",
         "422"
        ],
-       "why": "Client errors like 400 won't succeed on retry."
+       "why": "Client errors like 400 won't succeed on retry.",
+       "hint": "These codes say 'slow down' or 'come back later'."
       }
      ],
-     "lang": "text"
+     "lang": "text",
+     "beginner": {
+      "steps": [
+       "2xx means success: 200 OK, 201 Created, 204 No Content.",
+       "3xx means look elsewhere: 301 moved, 304 use your cached copy.",
+       "4xx means the client made a mistake: 400 bad input, 401 not logged in, 403 not allowed, 404 not found, 409 conflict, 429 too many requests.",
+       "5xx means the server failed: 500 bug, 502/503/504 a dependency or overload.",
+       "Clients decide what to do from the code, so pick the honest one."
+      ],
+      "terms": [
+       {
+        "term": "2xx / 4xx / 5xx",
+        "means": "Success / client error / server error."
+       },
+       {
+        "term": "401 vs 403",
+        "means": "Who are you? vs I know you, but no."
+       },
+       {
+        "term": "409",
+        "means": "Conflict with the current state, like a duplicate."
+       },
+       {
+        "term": "Retry-After",
+        "means": "A header saying when to try again."
+       }
+      ],
+      "mixup": {
+       "myth": "Return 200 with {\"error\": ...} so clients always get a body.",
+       "truth": "Monitoring, caches, retries and client libraries all rely on status codes. A 200 that means failure hides errors from dashboards and breaks retry logic."
+      }
+     },
+     "advanced": {
+      "tradeoffs": [
+       "Precise codes help clients react correctly; too many exotic codes confuse them. Stick to a well-known set.",
+       "404 instead of 403 hides existence of private resources but can confuse legitimate debugging.",
+       "5xx should be rare and alertable; 4xx spikes often mean a client release bug."
+      ],
+      "numbers": [
+       "Alert on 5xx rate (e.g. above 1% for 5 minutes) and on sudden 4xx spikes.",
+       "Retry only 408, 429, 502, 503, 504 (and network errors), with back-off.",
+       "201 Created should include a Location header pointing to the new resource."
+      ],
+      "story": {
+       "title": "Errors disguised as success",
+       "broke": "An API returned 200 with an error field for failed payments. The mobile app showed 'Payment complete' because it only checked the status code, and dashboards showed 0% errors.",
+       "found": "Customer complaints and refund requests revealed it; logs were full of 200s with error bodies.",
+       "fixed": "Failures now return proper 4xx/5xx codes with Problem Details bodies, and error-rate alerts started working."
+      },
+      "interview": [
+       {
+        "q": "Which status would you return for creating a user with an email that already exists?",
+        "a": "409 Conflict with a clear error type (or 422 if you treat it as validation). Don't return 500, and be careful about revealing account existence on public sign-up forms.",
+        "followUp": "How would you avoid account enumeration?"
+       },
+       {
+        "q": "What's the difference between 502, 503 and 504?",
+        "a": "502: the gateway got an invalid response from upstream. 503: the service is temporarily unavailable (overload, maintenance), often with Retry-After. 504: the gateway timed out waiting for upstream.",
+        "followUp": "Which would a load shedder return?"
+       }
+      ],
+      "quiz": [
+       {
+        "q": "A user without a valid token calls a protected endpoint. Status?",
+        "right": "401 Unauthorized",
+        "wrong": [
+         "403 Forbidden",
+         "404 Not Found",
+         "500 Internal Server Error"
+        ],
+        "why": "401 means authentication is missing or invalid."
+       },
+       {
+        "q": "The server is overloaded and wants clients to retry in 30 s. Status?",
+        "right": "503 with Retry-After: 30",
+        "wrong": [
+         "400 Bad Request",
+         "200 with an error field",
+         "301 Moved"
+        ],
+        "why": "503 plus Retry-After tells clients when to come back."
+       }
+      ]
+     }
     },
     {
      "id": "api-rest",
@@ -162,7 +416,8 @@
         "Code on demand",
         "JSON"
        ],
-       "why": "Any instance can serve any request."
+       "why": "Any instance can serve any request.",
+       "hint": "Any server can handle any request when no per-client memory is needed."
       },
       {
        "q": "What does HATEOAS add?",
@@ -172,10 +427,93 @@
         "Authentication",
         "Database transactions"
        ],
-       "why": "Clients follow links instead of hard-coding every URL and rule."
+       "why": "Clients follow links instead of hard-coding every URL and rule.",
+       "hint": "Responses that tell the client where it can go next."
       }
      ],
-     "lang": "json"
+     "lang": "json",
+     "beginner": {
+      "steps": [
+       "Think in resources (things): orders, customers, products.",
+       "Each resource has a URL: /orders/7.",
+       "Use HTTP methods to act on them: GET to read, POST to create, PATCH to change, DELETE to remove.",
+       "Each request carries everything needed (like the auth token); the server keeps no session for it.",
+       "Responses can be cached when they say so."
+      ],
+      "terms": [
+       {
+        "term": "Resource",
+        "means": "A thing your API exposes, with a URL."
+       },
+       {
+        "term": "Stateless",
+        "means": "Each request stands alone; no server memory of the client."
+       },
+       {
+        "term": "Representation",
+        "means": "The format a resource is sent in, usually JSON."
+       },
+       {
+        "term": "HATEOAS",
+        "means": "Responses include links to related actions."
+       }
+      ],
+      "mixup": {
+       "myth": "Any API that uses JSON over HTTP is REST.",
+       "truth": "REST is a style with constraints: resources, uniform methods, statelessness, cacheability. Many 'REST' APIs are really RPC over HTTP, which is fine, but be clear which you're building."
+      }
+     },
+     "advanced": {
+      "tradeoffs": [
+       "REST fits CRUD-like resources and caching well; RPC-style endpoints fit actions that aren't natural resources.",
+       "Strict HATEOAS makes clients adaptable but is rarely used; most APIs document links instead.",
+       "Statelessness eases scaling but means sending auth on every call."
+      ],
+      "numbers": [
+       "Stateless servers can be added or removed behind a load balancer freely.",
+       "Cacheable GET responses can be served by CDNs without reaching your servers."
+      ],
+      "story": {
+       "title": "The API that remembered too much",
+       "broke": "A 'wizard' API stored each step's answers in server memory keyed by session. With more than one instance, step 2 often landed on a different server and failed.",
+       "found": "Errors correlated with requests switching instances.",
+       "fixed": "Each step now saves a draft resource (POST /applications, PATCH /applications/7), making the API stateless and resumable."
+      },
+      "interview": [
+       {
+        "q": "Is REST always the right choice?",
+        "a": "It's a great default for public, resource-oriented APIs with caching. gRPC suits internal, high-performance service calls; GraphQL suits clients needing flexible data from many sources; events suit asynchronous flows.",
+        "followUp": "What would you choose for a mobile app with many screens?"
+       },
+       {
+        "q": "How do you model an action like 'cancel order' in REST?",
+        "a": "As a state change (PATCH /orders/7 {status: CANCELLED}) or as a sub-resource that records the action (POST /orders/7/cancellation). Avoid verbs like /cancelOrder.",
+        "followUp": "Which would you pick if cancellation has its own data (reason, refund)?"
+       }
+      ],
+      "quiz": [
+       {
+        "q": "Which REST property lets you add servers freely behind a load balancer?",
+        "right": "Statelessness",
+        "wrong": [
+         "HATEOAS",
+         "JSON bodies",
+         "Verbs in URLs"
+        ],
+        "why": "Without per-client server state, any instance can serve any request."
+       },
+       {
+        "q": "Which URL is most RESTful for one customer's orders?",
+        "right": "GET /customers/42/orders",
+        "wrong": [
+         "GET /getOrdersForCustomer?id=42",
+         "POST /orders/list",
+         "GET /customerOrders.do?c=42"
+        ],
+        "why": "Nested resource paths with nouns and GET read naturally."
+       }
+      ]
+     }
     }
    ]
   },
@@ -213,7 +551,8 @@
         "DELETE /orders/7/cancel/now",
         "PUT /orders/7?action=cancel"
        ],
-       "why": "Model the action as a resource you create."
+       "why": "Model the action as a resource you create.",
+       "hint": "The action becomes a thing you create."
       },
       {
        "q": "Why avoid sequential numeric ids in public URLs?",
@@ -223,10 +562,93 @@
         "HTTP forbids numbers",
         "They can't be indexed"
        ],
-       "why": "Opaque ids reveal nothing."
+       "why": "Opaque ids reveal nothing.",
+       "hint": "What could a competitor learn from /orders/10001, /orders/10002...?"
       }
      ],
-     "lang": "http"
+     "lang": "http",
+     "beginner": {
+      "steps": [
+       "Use nouns, plural: /orders, /customers.",
+       "Identify one item with its id: /orders/7.",
+       "Nest only for clear ownership: /customers/42/orders.",
+       "Actions that aren't simple updates become sub-resources: POST /orders/7/cancellation.",
+       "Use lowercase and hyphens, and keep URLs stable for years."
+      ],
+      "terms": [
+       {
+        "term": "Collection",
+        "means": "A list resource, like /orders."
+       },
+       {
+        "term": "Sub-resource",
+        "means": "A resource that belongs to another, like /orders/7/items."
+       },
+       {
+        "term": "Slug",
+        "means": "A readable id in a URL, like /products/red-shoes."
+       },
+       {
+        "term": "Opaque id",
+        "means": "An id that reveals nothing, like a random string."
+       }
+      ],
+      "mixup": {
+       "myth": "Verbs in URLs make APIs clearer: /createOrder, /getOrder.",
+       "truth": "The HTTP method already says the verb. Verb URLs multiply endpoints and make the API inconsistent; nouns plus methods keep it predictable."
+      }
+     },
+     "advanced": {
+      "tradeoffs": [
+       "Deep nesting (/a/1/b/2/c/3) is precise but brittle; keep to one or two levels.",
+       "Readable slugs are nice for sharing but must be unique and can change; keep a stable id too.",
+       "Opaque ids protect against enumeration but are harder to read in logs."
+      ],
+      "numbers": [
+       "Keep URLs under ~2,000 characters for broad compatibility.",
+       "Sequential ids let anyone estimate your order volume by ordering twice a day apart."
+      ],
+      "story": {
+       "title": "The ids that leaked our sales",
+       "broke": "A startup's order confirmation URLs used sequential ids. A competitor placed two orders a week apart and worked out weekly sales from the difference, then shared it with investors.",
+       "found": "The founders saw their exact numbers quoted back to them.",
+       "fixed": "Public URLs switched to opaque random ids while internal ids stayed numeric."
+      },
+      "interview": [
+       {
+        "q": "Design URLs for orders, their items and cancelling an order.",
+        "a": "GET/POST /orders, GET/PATCH /orders/{id}, GET/POST /orders/{id}/items, DELETE /orders/{id}/items/{itemId}, POST /orders/{id}/cancellation (returns the cancellation resource).",
+        "followUp": "Where would search across all orders go?"
+       },
+       {
+        "q": "Should ids in URLs be numbers or random strings?",
+        "a": "Public APIs benefit from opaque ids (no enumeration, no volume leak, no guessing). Internally, numeric keys are efficient; map between them or use UUIDv7/ULIDs everywhere.",
+        "followUp": "Does an opaque id replace authorisation checks?"
+       }
+      ],
+      "quiz": [
+       {
+        "q": "Best URL for the list of items in order 7?",
+        "right": "/orders/7/items",
+        "wrong": [
+         "/getOrderItems?order=7",
+         "/order-items-for-7",
+         "/items?action=list&o=7"
+        ],
+        "why": "A nested collection under the owning resource."
+       },
+       {
+        "q": "Why avoid /orders/10001 style ids in a public API?",
+        "right": "Sequential ids reveal volume and invite guessing other ids",
+        "wrong": [
+         "Numbers are slower than strings",
+         "Browsers can't cache numbers",
+         "HTTP forbids numeric paths"
+        ],
+        "why": "Opaque ids leak nothing and resist enumeration."
+       }
+      ]
+     }
     },
     {
      "id": "api-json",
@@ -255,7 +677,8 @@
         "A formatted string \"₹19.99\"",
         "An int without currency"
        ],
-       "why": "Avoids rounding errors and ambiguity."
+       "why": "Avoids rounding errors and ambiguity.",
+       "hint": "Floats can't hold most decimal amounts exactly."
       },
       {
        "q": "Why return {\"items\": [...]} instead of a bare array?",
@@ -265,10 +688,94 @@
         "It's smaller",
         "Browsers require it"
        ],
-       "why": "Objects are extensible."
+       "why": "Objects are extensible.",
+       "hint": "A bare array has no room for anything else."
       }
      ],
-     "lang": "json"
+     "lang": "json",
+     "beginner": {
+      "steps": [
+       "Use consistent field names, e.g. camelCase everywhere.",
+       "Send money as integer minor units (49900 paise) or a decimal string, plus a currency.",
+       "Send times as ISO 8601 with a zone: 2027-01-02T09:30:00Z.",
+       "Wrap lists in an object: {\"items\": [...], \"nextCursor\": \"...\"}.",
+       "Add new fields freely; never rename or remove fields clients use."
+      ],
+      "terms": [
+       {
+        "term": "Payload",
+        "means": "The JSON data in a request or response."
+       },
+       {
+        "term": "ISO 8601",
+        "means": "A standard text format for dates and times."
+       },
+       {
+        "term": "Minor units",
+        "means": "The smallest unit of a currency, like paise."
+       },
+       {
+        "term": "Envelope",
+        "means": "An outer object around the data, leaving room for extra fields."
+       }
+      ],
+      "mixup": {
+       "myth": "Numbers in JSON are exact, so send prices as 499.99.",
+       "truth": "Many JSON parsers turn numbers into floating point, where 0.1 + 0.2 isn't 0.3, and big integers (ids) can lose digits in JavaScript. Use minor units or strings for money and large ids."
+      }
+     },
+     "advanced": {
+      "tradeoffs": [
+       "Envelopes allow metadata (paging, warnings) but add a level of nesting.",
+       "Strings for big ids avoid JavaScript precision loss (above 2⁵³) at the cost of type clarity.",
+       "Nulls vs missing fields: decide and document which means 'unknown' vs 'not sent'."
+      ],
+      "numbers": [
+       "JavaScript numbers are exact only up to 2⁵³ − 1 (about 9×10¹⁵).",
+       "Gzip or Brotli typically shrinks JSON responses 70–90%.",
+       "Keep responses small: paginate lists and let clients pick fields when payloads grow large."
+      ],
+      "story": {
+       "title": "Order ids that changed in the browser",
+       "broke": "An API returned 64-bit order ids as JSON numbers. The web app showed ids like 1234567890123456800 instead of ...789, and lookups failed.",
+       "found": "Ids above 2⁵³ were being rounded by JavaScript's number type.",
+       "fixed": "Ids are now sent as strings in JSON, and the mobile and web apps store them as strings."
+      },
+      "interview": [
+       {
+        "q": "How would you represent money in a JSON API?",
+        "a": "An object like {\"amount\": 49900, \"currency\": \"INR\"} in minor units, or {\"amount\": \"499.00\", \"currency\": \"INR\"} as a decimal string. Never a bare float.",
+        "followUp": "How do you handle currencies with zero or three decimals?"
+       },
+       {
+        "q": "How do you design JSON responses that age well?",
+        "a": "Stable, consistent names; objects rather than bare arrays; enums documented with room for new values; ISO timestamps with zones; ids as strings; clients told to ignore unknown fields.",
+        "followUp": "How should a client handle an enum value it doesn't know?"
+       }
+      ],
+      "quiz": [
+       {
+        "q": "A list endpoint returns a bare array. You now need to add paging info. Problem?",
+        "right": "There's nowhere to add fields without breaking clients",
+        "wrong": [
+         "Arrays can't be compressed",
+         "Arrays are slower to parse",
+         "HTTP forbids top-level arrays"
+        ],
+        "why": "An envelope object leaves room for nextCursor and more."
+       },
+       {
+        "q": "Which is the safest JSON for ₹1,299.50?",
+        "right": "{\"amount\": 129950, \"currency\": \"INR\"}",
+        "wrong": [
+         "{\"price\": 1299.5}",
+         "{\"price\": \"Rs 1,299.50\"}",
+         "{\"price\": 1.2995e3}"
+        ],
+        "why": "Integer minor units plus an explicit currency are exact and unambiguous."
+       }
+      ]
+     }
     },
     {
      "id": "api-errors",
@@ -297,7 +804,8 @@
         "detail",
         "instance"
        ],
-       "why": "It's the stable identifier; the text fields are for people."
+       "why": "It's the stable identifier; the text fields are for people.",
+       "hint": "Which field is stable enough to write code against?"
       },
       {
        "q": "What should a 500 error body include for support?",
@@ -307,10 +815,93 @@
         "The SQL that failed",
         "Server hostnames"
        ],
-       "why": "It links the user's report to your logs safely."
+       "why": "It links the user's report to your logs safely.",
+       "hint": "Support needs a way to find this exact failure in the logs."
       }
      ],
-     "lang": "json"
+     "lang": "json",
+     "beginner": {
+      "steps": [
+       "When something fails, return the right status code.",
+       "Use a standard body: Problem Details (RFC 9457) with type, title, status, detail and instance.",
+       "type is a stable identifier (a URI) that clients can program against.",
+       "For validation errors, list which fields failed and why.",
+       "For 500s, include a trace id so support can find the logs; never include stack traces."
+      ],
+      "terms": [
+       {
+        "term": "Problem Details",
+        "means": "A standard JSON shape for API errors."
+       },
+       {
+        "term": "type",
+        "means": "A stable code or URI identifying the kind of error."
+       },
+       {
+        "term": "detail",
+        "means": "A human-readable explanation of this occurrence."
+       },
+       {
+        "term": "Trace id",
+        "means": "An id linking the error to server logs."
+       }
+      ],
+      "mixup": {
+       "myth": "Clients should read the error message text to decide what to do.",
+       "truth": "Messages change wording and get translated. Clients should branch on the stable type (and status), and show the message to humans."
+      }
+     },
+     "advanced": {
+      "tradeoffs": [
+       "A standard error format makes every endpoint predictable but needs discipline across teams.",
+       "Detailed validation errors help developers but mustn't leak internals (SQL, stack traces).",
+       "Localised messages help users; keep type codes language-independent."
+      ],
+      "numbers": [
+       "Content-Type: application/problem+json identifies Problem Details bodies.",
+       "Include a trace id in both the error body and a response header (like traceparent)."
+      ],
+      "story": {
+       "title": "The stack trace in production",
+       "broke": "An unhandled exception returned a full Java stack trace to clients, revealing library versions and table names. A security scanner flagged it within a day.",
+       "found": "The scanner report included internal class and SQL table names from the API's response.",
+       "fixed": "A global error handler now maps all exceptions to Problem Details with a trace id; stack traces stay in the logs only."
+      },
+      "interview": [
+       {
+        "q": "What makes a good API error response?",
+        "a": "Correct status; a stable machine-readable type; a clear human message; field-level details for validation; a trace id; no internals. Documented, consistent across endpoints.",
+        "followUp": "How would a client use the type field?"
+       },
+       {
+        "q": "How should validation errors look?",
+        "a": "422 or 400 with Problem Details and an errors array: [{\"field\": \"email\", \"code\": \"invalid_format\", \"message\": \"...\"}], so forms can highlight each field.",
+        "followUp": "400 or 422: which would you choose?"
+       }
+      ],
+      "quiz": [
+       {
+        "q": "A client must show 'card declined' differently from 'insufficient funds'. What should it check?",
+        "right": "The error type field",
+        "wrong": [
+         "The detail text",
+         "The HTTP reason phrase",
+         "The response size"
+        ],
+        "why": "type is the stable contract; text may change."
+       },
+       {
+        "q": "What should a 500 response body include?",
+        "right": "A generic message and a trace id",
+        "wrong": [
+         "The full stack trace",
+         "The SQL query that failed",
+         "Nothing at all"
+        ],
+        "why": "A trace id lets support find details in logs without leaking internals."
+       }
+      ]
+     }
     },
     {
      "id": "api-paging",
@@ -339,7 +930,8 @@
         "JSON gets bigger",
         "HTTP limits page numbers"
        ],
-       "why": "Keyset pagination seeks straight to the position."
+       "why": "Keyset pagination seeks straight to the position.",
+       "hint": "What does the database do with the rows it skips?"
       },
       {
        "q": "Why add the id to a cursor's sort key?",
@@ -349,10 +941,94 @@
         "Ids are required by HTTP",
         "To sort faster"
        ],
-       "why": "Ties on created_at would otherwise be ambiguous."
+       "why": "Ties on created_at would otherwise be ambiguous.",
+       "hint": "Two items with the same timestamp: which comes first?"
       }
      ],
-     "lang": "http"
+     "lang": "http",
+     "beginner": {
+      "steps": [
+       "A list of 2 million orders can't be sent at once, so send pages of, say, 20.",
+       "Offset paging: ?limit=20&offset=40 skips the first 40.",
+       "Deep pages get slow because the database still reads all the skipped rows.",
+       "Cursor paging: the response gives nextCursor (a pointer to the last item); the next request asks for items after it.",
+       "Cursors stay fast at any depth and don't skip or repeat items when new ones arrive."
+      ],
+      "terms": [
+       {
+        "term": "Offset pagination",
+        "means": "Skip N rows, then take M."
+       },
+       {
+        "term": "Cursor (keyset) pagination",
+        "means": "Continue after the last item seen."
+       },
+       {
+        "term": "Stable sort",
+        "means": "An order where no two items tie, e.g. created_at then id."
+       },
+       {
+        "term": "Page size",
+        "means": "How many items per page."
+       }
+      ],
+      "mixup": {
+       "myth": "Offset paging is fine for any list.",
+       "truth": "On big tables, offset 100,000 still reads 100,000 rows, and items inserted between requests shift pages, causing skips and duplicates. Use cursors for large or changing lists."
+      }
+     },
+     "advanced": {
+      "tradeoffs": [
+       "Offset paging allows jumping to page 50 but gets slow and unstable; cursors are fast and stable but only go next/previous.",
+       "Cursors should be opaque (encoded) so you can change their contents later.",
+       "Total counts are expensive on big tables; offer them only when needed or estimate."
+      ],
+      "numbers": [
+       "OFFSET 1,000,000 on a big table can take seconds; a keyset query stays in milliseconds.",
+       "Typical page sizes: 20–100, with a maximum (e.g. 200) enforced by the server.",
+       "A keyset query needs an index matching its sort, e.g. (created_at DESC, id DESC)."
+      ],
+      "story": {
+       "title": "The export that never finished",
+       "broke": "A partner synced all orders with offset paging. As the table grew to 30M rows, later pages took 20+ seconds and new orders shifted pages, so some orders were skipped.",
+       "found": "Partner reports showed missing orders and timeouts on high offsets.",
+       "fixed": "The API switched to cursor paging on (created_at, id) with an index; each page takes ~10 ms and nothing is skipped."
+      },
+      "interview": [
+       {
+        "q": "Design pagination for an infinite-scroll feed.",
+        "a": "Cursor-based: sort by (created_at DESC, id DESC), return items plus an opaque nextCursor encoding the last item's values, query WHERE (created_at, id) < (cursor values) LIMIT n, with a matching index.",
+        "followUp": "How do you show new items that arrived at the top?"
+       },
+       {
+        "q": "When is offset pagination acceptable?",
+        "a": "Small or slowly changing lists, admin tables that need 'go to page 7', or when depth is capped. Limit the maximum offset.",
+        "followUp": "How would you provide a total count cheaply?"
+       }
+      ],
+      "quiz": [
+       {
+        "q": "Page 5,000 of an orders list takes 12 seconds with OFFSET. Fix?",
+        "right": "Switch to cursor pagination on an indexed sort key",
+        "wrong": [
+         "Increase the page size",
+         "Add more app servers",
+         "Cache page 1"
+        ],
+        "why": "Keyset queries jump straight to the position via the index."
+       },
+       {
+        "q": "Sorting by created_at alone sometimes repeats items across pages. Fix?",
+        "right": "Sort by created_at and id together",
+        "wrong": [
+         "Sort by a random value",
+         "Remove the ORDER BY",
+         "Use a larger page"
+        ],
+        "why": "A unique tie-breaker makes the order stable."
+       }
+      ]
+     }
     },
     {
      "id": "api-filtering",
@@ -381,7 +1057,8 @@
         "Ignore unknown fields silently in SQL",
         "Sort in the client"
        ],
-       "why": "Prevents injection and unindexed sorts."
+       "why": "Prevents injection and unindexed sorts.",
+       "hint": "Never pass raw user input into a query."
       },
       {
        "q": "When is POST /search better than GET with query params?",
@@ -391,10 +1068,93 @@
         "Never; POST can't return data",
         "Only for authenticated users"
        ],
-       "why": "A JSON body is easier to read and validate."
+       "why": "A JSON body is easier to read and validate.",
+       "hint": "URLs have practical length limits, and complex queries get messy."
       }
      ],
-     "lang": "http"
+     "lang": "http",
+     "beginner": {
+      "steps": [
+       "Let clients narrow results: GET /orders?status=PAID&from=2027-01-01.",
+       "Let them sort: ?sort=-createdAt (the minus means newest first).",
+       "Let them choose fields: ?fields=id,total to keep responses small.",
+       "Only allow known fields to filter and sort, from an allow-list.",
+       "For very complex searches, accept POST /orders/search with a JSON body."
+      ],
+      "terms": [
+       {
+        "term": "Filter",
+        "means": "A condition on which items to return."
+       },
+       {
+        "term": "Sort",
+        "means": "The order of returned items."
+       },
+       {
+        "term": "Sparse fieldset",
+        "means": "Returning only the fields the client asked for."
+       },
+       {
+        "term": "Allow-list",
+        "means": "A fixed set of accepted values."
+       }
+      ],
+      "mixup": {
+       "myth": "Pass the sort parameter straight into the SQL ORDER BY.",
+       "truth": "That's SQL injection waiting to happen, and lets clients sort by unindexed columns that overload the database. Map parameters through an allow-list to known columns."
+      }
+     },
+     "advanced": {
+      "tradeoffs": [
+       "Flexible filters delight clients but each combination needs an index to stay fast.",
+       "A search engine (OpenSearch) handles free-form filtering and text search far better than SQL for large catalogues.",
+       "Field selection cuts payload size but complicates caching."
+      ],
+      "numbers": [
+       "Keep query strings under ~2,000 characters; beyond that, use POST search.",
+       "Every filter you support should have an index or a size limit behind it."
+      ],
+      "story": {
+       "title": "The sort that took down the database",
+       "broke": "An admin API allowed ?sort= any column. Someone sorted 50M orders by an unindexed notes column; the query ran for 20 minutes and starved other queries.",
+       "found": "pg_stat_activity showed the long-running sort by notes.",
+       "fixed": "Sorting now accepts only indexed columns from an allow-list, and queries have a statement timeout."
+      },
+      "interview": [
+       {
+        "q": "How would you design filtering for a product catalogue API?",
+        "a": "Explicit query parameters for common filters (category, price range, brand, inStock), an allow-listed sort, cursor pagination, a max page size, and OpenSearch behind it for text search and facets.",
+        "followUp": "How would you return facet counts?"
+       },
+       {
+        "q": "GET with query parameters or POST /search?",
+        "a": "GET for simple, cacheable, shareable queries; POST /search when queries are complex, long, or contain sensitive values that shouldn't appear in URLs and logs.",
+        "followUp": "What do you lose with POST /search?"
+       }
+      ],
+      "quiz": [
+       {
+        "q": "A client sends ?sort=price;DROP TABLE orders. What should have prevented harm?",
+        "right": "Mapping sort values through an allow-list of columns",
+        "wrong": [
+         "Lowercasing the input",
+         "A longer timeout",
+         "Returning 200 anyway"
+        ],
+        "why": "Only known, safe column names may reach the query."
+       },
+       {
+        "q": "A search needs nested AND/OR conditions across 15 fields. Best request shape?",
+        "right": "POST /products/search with a JSON body",
+        "wrong": [
+         "A 5,000-character GET URL",
+         "15 separate requests",
+         "A header per condition"
+        ],
+        "why": "Complex queries fit a body better than a URL."
+       }
+      ]
+     }
     }
    ]
   },
@@ -432,7 +1192,8 @@
         "Return 409 always",
         "Ignore it with no response"
        ],
-       "why": "That's what makes retries safe."
+       "why": "That's what makes retries safe.",
+       "hint": "The first request's result should be replayed, not the action."
       },
       {
        "q": "Same key, different request body?",
@@ -442,9 +1203,93 @@
         "Return the old response silently",
         "Delete the old key"
        ],
-       "why": "A fingerprint check catches client bugs."
+       "why": "A fingerprint check catches client bugs.",
+       "hint": "Same key, different content suggests a client bug."
       }
-     ]
+     ],
+     "beginner": {
+      "steps": [
+       "The app sends POST /payments and the network drops before the reply arrives.",
+       "Did the payment happen? The app can't know, so it wants to retry.",
+       "It sends a unique Idempotency-Key header (a UUID) with the first request, and the same key on retries.",
+       "The server stores the key with the result. A repeat with the same key gets the stored result, not a second charge.",
+       "A reused key with a different body is rejected as a mistake."
+      ],
+      "terms": [
+       {
+        "term": "Idempotency key",
+        "means": "A client-chosen unique id for one logical operation."
+       },
+       {
+        "term": "Retry",
+        "means": "Sending the same request again after a failure."
+       },
+       {
+        "term": "Stored response",
+        "means": "The saved result returned for repeats."
+       },
+       {
+        "term": "Key expiry",
+        "means": "How long the server remembers keys, e.g. 24 hours."
+       }
+      ],
+      "mixup": {
+       "myth": "Idempotency keys are only needed if the client is buggy.",
+       "truth": "Networks drop replies even when everything works. Any retried POST that moves money or creates records needs a key, or retries will sometimes duplicate."
+      }
+     },
+     "advanced": {
+      "tradeoffs": [
+       "Storing keys and responses costs storage and a lookup per request, but prevents duplicate side effects.",
+       "Keys must be saved atomically with the operation; otherwise a crash between them breaks the guarantee.",
+       "Concurrent requests with the same key need a lock or unique constraint so only one runs."
+      ],
+      "numbers": [
+       "Common key retention: 24 hours (Stripe-style) to a few days.",
+       "Store a hash of the request body with the key to detect misuse.",
+       "Return 409 if a request with the same key is still being processed."
+      ],
+      "story": {
+       "title": "Double bookings on flaky hotel Wi-Fi",
+       "broke": "A travel app's booking POST sometimes timed out on slow networks. Users tapped 'Book' again and got two rooms and two charges.",
+       "found": "Duplicate bookings clustered around poor connections and came seconds apart.",
+       "fixed": "The app generates an Idempotency-Key per booking attempt; the server saves it in the booking transaction and returns the original booking for repeats."
+      },
+      "interview": [
+       {
+        "q": "How do you implement idempotency keys on the server?",
+        "a": "In one transaction: insert the key (unique) with status 'processing' and a body hash; perform the operation; save the response with the key. Repeats return the saved response; in-flight duplicates get 409; mismatched bodies get 422; keys expire after a window.",
+        "followUp": "What if the operation calls an external provider?"
+       },
+       {
+        "q": "Who should generate the idempotency key?",
+        "a": "The client, once per logical operation (e.g. per checkout attempt), reused for all retries of that operation. A new user action gets a new key.",
+        "followUp": "What happens if the client generates a new key on each retry?"
+       }
+      ],
+      "quiz": [
+       {
+        "q": "A client retries POST /orders with the same key, but the first request is still running. Best response?",
+        "right": "409 Conflict, asking the client to retry shortly",
+        "wrong": [
+         "Run it again in parallel",
+         "200 with an empty body",
+         "Delete the first order"
+        ],
+        "why": "Only one execution per key may run at a time."
+       },
+       {
+        "q": "Where should the idempotency key be saved relative to the charge?",
+        "right": "In the same database transaction as the operation's record",
+        "wrong": [
+         "In the client's memory only",
+         "In a log file after the response",
+         "In a cookie"
+        ],
+        "why": "Saving them together means a crash can't leave one without the other."
+       }
+      ]
+     }
     },
     {
      "id": "api-versioning",
@@ -473,7 +1318,8 @@
         "Making an optional input required",
         "Changing a field from string to number"
        ],
-       "why": "Tolerant clients ignore what they don't know."
+       "why": "Tolerant clients ignore what they don't know.",
+       "hint": "Old clients ignore things they don't recognise."
       },
       {
        "q": "What does the Sunset header announce?",
@@ -483,10 +1329,94 @@
         "Cache expiry",
         "Rate-limit reset"
        ],
-       "why": "Pair it with Deprecation and a migration link."
+       "why": "Pair it with Deprecation and a migration link.",
+       "hint": "A header announcing the end date."
       }
      ],
-     "lang": "http"
+     "lang": "http",
+     "beginner": {
+      "steps": [
+       "Most changes shouldn't break anyone: add fields, add endpoints, add optional parameters.",
+       "Breaking changes: removing or renaming fields, changing types, changing meaning.",
+       "When you must break, publish a new version (/v2/ or a version header) and keep v1 running.",
+       "Tell clients with deprecation notices and a Sunset date.",
+       "Track who still calls v1, and switch it off only when they've moved."
+      ],
+      "terms": [
+       {
+        "term": "Breaking change",
+        "means": "A change that makes existing clients fail."
+       },
+       {
+        "term": "Versioning",
+        "means": "Running old and new API shapes side by side."
+       },
+       {
+        "term": "Deprecation",
+        "means": "Announcing something will be removed."
+       },
+       {
+        "term": "Sunset header",
+        "means": "The date an endpoint will stop working."
+       }
+      ],
+      "mixup": {
+       "myth": "Every change deserves a new version.",
+       "truth": "Each version must be maintained, tested and secured. Most changes can be additive and version-free; save new versions for real breaks."
+      }
+     },
+     "advanced": {
+      "tradeoffs": [
+       "URL versions (/v2) are visible and simple; header or media-type versions keep URLs clean but are less obvious.",
+       "Date-based versions (pinned per client) let you evolve continuously but require translation layers.",
+       "Long support windows keep clients happy but multiply maintenance."
+      ],
+      "numbers": [
+       "Public APIs often keep old versions for 12–24 months after deprecation.",
+       "Mobile apps can stay in use for years; assume old versions call you long after release.",
+       "Deprecation (RFC 9745) and Sunset (RFC 8594) headers announce changes in-band."
+      ],
+      "story": {
+       "title": "v1 switched off, banks stopped paying",
+       "broke": "A payments API turned off v1 on the announced date. Several small bank partners hadn't migrated and their payouts failed for a day.",
+       "found": "Usage dashboards would have shown the remaining v1 callers, but nobody checked them before the switch-off.",
+       "fixed": "Shutdowns now require zero v1 traffic for 30 days (or direct sign-off from remaining clients), with brownouts beforehand."
+      },
+      "interview": [
+       {
+        "q": "How do you evolve a public API without breaking clients?",
+        "a": "Additive changes by default; clients ignore unknown fields; explicit versions for breaking changes; deprecation headers and docs; usage tracking per client; brownouts; then sunset.",
+        "followUp": "How long would you support an old version?"
+       },
+       {
+        "q": "URL versioning or header versioning?",
+        "a": "URL (/v2) is easy to see, route and cache; headers keep URLs stable and allow per-resource versions. For most public APIs URL versioning is the pragmatic choice.",
+        "followUp": "How does Stripe-style date versioning work?"
+       }
+      ],
+      "quiz": [
+       {
+        "q": "Which change is breaking?",
+        "right": "Changing a field from a number to a string",
+        "wrong": [
+         "Adding a new endpoint",
+         "Adding an optional query parameter",
+         "Adding a field to a response"
+        ],
+        "why": "Existing clients parse the old type and fail."
+       },
+       {
+        "q": "Before switching off v1, what should you check?",
+        "right": "That no clients are still calling it",
+        "wrong": [
+         "That v2 has more endpoints",
+         "That the docs are longer",
+         "That v1 is slower"
+        ],
+        "why": "Usage data shows who would break."
+       }
+      ]
+     }
     },
     {
      "id": "api-caching",
@@ -515,7 +1445,8 @@
         "The cache is broken",
         "Try again later"
        ],
-       "why": "Sent in reply to a conditional request with a matching ETag."
+       "why": "Sent in reply to a conditional request with a matching ETag.",
+       "hint": "No body, just a confirmation."
       },
       {
        "q": "Which directive forbids storing the response anywhere?",
@@ -525,10 +1456,94 @@
         "private",
         "max-age=0"
        ],
-       "why": "no-cache still allows storing, but requires revalidation."
+       "why": "no-cache still allows storing, but requires revalidation.",
+       "hint": "Stronger than 'private' or 'no-cache'."
       }
      ],
-     "lang": "http"
+     "lang": "http",
+     "beginner": {
+      "steps": [
+       "A response can say how long it may be reused: Cache-Control: max-age=60.",
+       "Browsers and CDNs then serve it without asking your server for 60 seconds.",
+       "Add an ETag (a version tag) to the response.",
+       "Later the client asks 'has it changed?' with If-None-Match; the server replies 304 Not Modified with no body if not.",
+       "Private data uses Cache-Control: private; sensitive data no-store."
+      ],
+      "terms": [
+       {
+        "term": "Cache-Control",
+        "means": "Header with caching rules."
+       },
+       {
+        "term": "max-age",
+        "means": "Seconds a response stays fresh."
+       },
+       {
+        "term": "ETag",
+        "means": "A tag that changes whenever the content changes."
+       },
+       {
+        "term": "304 Not Modified",
+        "means": "'Your copy is still good' with no body."
+       }
+      ],
+      "mixup": {
+       "myth": "HTTP caching is only for images and CSS.",
+       "truth": "API responses can be cached too: product data, configuration, public lists. ETags even make frequently changing data cheaper by avoiding resending unchanged bodies."
+      }
+     },
+     "advanced": {
+      "tradeoffs": [
+       "Longer max-age cuts load but delays updates; stale-while-revalidate serves fast while refreshing.",
+       "CDN caching of API responses needs a careful cache key (Vary headers) to avoid serving one user's data to another.",
+       "ETags save bandwidth but still cost a request and a check on the server."
+      ],
+      "numbers": [
+       "A 304 is typically a few hundred bytes versus kilobytes for the full body.",
+       "no-cache means 'revalidate before using', not 'don't store'; no-store means don't store at all.",
+       "Vary: Accept-Encoding, Authorization controls which request headers change the cache key."
+      ],
+      "story": {
+       "title": "The CDN that served cached account pages",
+       "broke": "An account API response had Cache-Control: public, max-age=300. The CDN cached it, and other users briefly saw someone else's account details.",
+       "found": "The leak began when the header was added to 'speed up the app'.",
+       "fixed": "Personal responses now send Cache-Control: private, no-store; only truly public endpoints are cacheable at the CDN."
+      },
+      "interview": [
+       {
+        "q": "How would you cache a product API that changes a few times a day?",
+        "a": "Cache-Control: public, max-age=60, stale-while-revalidate=300 at the CDN, ETags for revalidation, and purge or version keys on product updates.",
+        "followUp": "How would you purge one product from the CDN?"
+       },
+       {
+        "q": "What's the difference between no-cache, no-store and private?",
+        "a": "no-cache: may store but must revalidate before use. no-store: must not be stored anywhere. private: only the user's browser may store it, not shared caches.",
+        "followUp": "Which would you use for a bank statement?"
+       }
+      ],
+      "quiz": [
+       {
+        "q": "A client sends If-None-Match with the current ETag. Server response?",
+        "right": "304 Not Modified without a body",
+        "wrong": [
+         "200 with the full body",
+         "404 Not Found",
+         "412 Precondition Failed"
+        ],
+        "why": "The client's cached copy is still valid."
+       },
+       {
+        "q": "Which header stops a user's private data being cached by a CDN?",
+        "right": "Cache-Control: private (or no-store)",
+        "wrong": [
+         "Cache-Control: public",
+         "ETag",
+         "Accept"
+        ],
+        "why": "private forbids shared caches from storing the response."
+       }
+      ]
+     }
     },
     {
      "id": "api-concurrency",
@@ -557,7 +1572,8 @@
         "304 Not Modified",
         "200 OK"
        ],
-       "why": "The precondition (same version) failed."
+       "why": "The precondition (same version) failed.",
+       "hint": "The condition in the request header wasn't met."
       },
       {
        "q": "How is optimistic locking usually implemented in SQL?",
@@ -567,10 +1583,93 @@
         "A table lock",
         "A trigger that sleeps"
        ],
-       "why": "Zero updated rows means a concurrent change."
+       "why": "Zero updated rows means a concurrent change.",
+       "hint": "The update only succeeds if the row still has the version you read."
       }
      ],
-     "lang": "http"
+     "lang": "http",
+     "beginner": {
+      "steps": [
+       "Two people edit the same product at the same time.",
+       "Both read version 5, both save; the second save overwrites the first person's change: a lost update.",
+       "Give every resource a version or ETag.",
+       "Clients send it back when saving: If-Match: \"5\".",
+       "If someone else saved first, the server replies 412 and the client reloads and merges."
+      ],
+      "terms": [
+       {
+        "term": "Lost update",
+        "means": "One change silently overwriting another."
+       },
+       {
+        "term": "Optimistic locking",
+        "means": "Detect conflicts at save time instead of locking."
+       },
+       {
+        "term": "If-Match",
+        "means": "Header saying 'only save if it's still this version'."
+       },
+       {
+        "term": "412 Precondition Failed",
+        "means": "The condition didn't hold: it changed."
+       }
+      ],
+      "mixup": {
+       "myth": "Last write wins is fine; people rarely edit at the same time.",
+       "truth": "With many users, automated jobs and retries, conflicts happen daily, and silently losing an edit (like a price change) is far worse than asking someone to refresh."
+      }
+     },
+     "advanced": {
+      "tradeoffs": [
+       "Optimistic locking needs no locks and scales well, but users must handle conflicts.",
+       "Pessimistic locking (locking while editing) avoids conflicts but blocks others and leaves stale locks.",
+       "Field-level merging reduces conflicts but adds complexity."
+      ],
+      "numbers": [
+       "A version column costs 4–8 bytes per row.",
+       "UPDATE ... WHERE id = ? AND version = ? returns 0 rows on conflict, a cheap check."
+      ],
+      "story": {
+       "title": "Two managers, one price",
+       "broke": "Two managers edited a product at once: one changed the price, the other the description. The description save overwrote the new price with the old one; the wrong price ran for a weekend sale.",
+       "found": "Audit logs showed two saves a minute apart, the second containing the old price.",
+       "fixed": "The admin API requires If-Match with the product's version and returns 412 on conflict; the UI shows what changed and lets the user merge."
+      },
+      "interview": [
+       {
+        "q": "How do you prevent lost updates in a REST API?",
+        "a": "Return an ETag or version with each resource, require If-Match on PUT/PATCH, update with WHERE version = ?, return 412 on mismatch (and 428 if the header is missing).",
+        "followUp": "How should the client handle a 412?"
+       },
+       {
+        "q": "Optimistic or pessimistic locking for a seat booking?",
+        "a": "For short, high-contention operations like seats, an atomic conditional update (book WHERE status = 'free') or a brief row lock works best. Optimistic version checks suit edit forms with low contention.",
+        "followUp": "What happens with optimistic locking when many users want one seat?"
+       }
+      ],
+      "quiz": [
+       {
+        "q": "A PATCH with If-Match: \"4\" arrives but the resource is at version 5. Status?",
+        "right": "412 Precondition Failed",
+        "wrong": [
+         "200 OK",
+         "404 Not Found",
+         "500 Internal Server Error"
+        ],
+        "why": "The client's version is out of date."
+       },
+       {
+        "q": "Which SQL implements optimistic locking?",
+        "right": "UPDATE products SET ..., version = version + 1 WHERE id = ? AND version = ?",
+        "wrong": [
+         "SELECT * FROM products FOR UPDATE NOWAIT forever",
+         "LOCK TABLE products",
+         "DELETE then INSERT"
+        ],
+        "why": "The update applies only if nobody changed the row since it was read."
+       }
+      ]
+     }
     },
     {
      "id": "api-openapi",
@@ -599,7 +1698,8 @@
         "It removes the need for tests",
         "It encrypts the API"
        ],
-       "why": "Changing a YAML file is cheaper than changing deployed code."
+       "why": "Changing a YAML file is cheaper than changing deployed code.",
+       "hint": "Teams agree on the shape before anyone builds it."
       },
       {
        "q": "Which tool type catches a removed response field in a pull request?",
@@ -609,10 +1709,94 @@
         "A profiler",
         "A linter for Java code"
        ],
-       "why": "It compares the new spec with the published one."
+       "why": "It compares the new spec with the published one.",
+       "hint": "A tool compares two versions of the spec."
       }
      ],
-     "lang": "yaml"
+     "lang": "yaml",
+     "beginner": {
+      "steps": [
+       "OpenAPI is a file (YAML or JSON) describing every endpoint, parameter, request and response.",
+       "Contract-first: write and review the OpenAPI file before writing code.",
+       "Generate server stubs, client libraries and docs from it.",
+       "Validate requests and responses against it in tests.",
+       "In CI, compare the new spec with the old one to catch breaking changes before merge."
+      ],
+      "terms": [
+       {
+        "term": "OpenAPI",
+        "means": "A standard format for describing HTTP APIs."
+       },
+       {
+        "term": "Contract-first",
+        "means": "Designing the API spec before implementing it."
+       },
+       {
+        "term": "Code generation",
+        "means": "Creating clients or stubs from the spec."
+       },
+       {
+        "term": "Breaking-change check",
+        "means": "A CI step that diffs specs for incompatible changes."
+       }
+      ],
+      "mixup": {
+       "myth": "OpenAPI is just documentation generated after the code is written.",
+       "truth": "Used contract-first, it's the agreement between teams: reviewed early, driving codegen, mocks, validation and breaking-change checks, so frontend and backend can work in parallel."
+      }
+     },
+     "advanced": {
+      "tradeoffs": [
+       "Contract-first gives early review and parallel work, but the spec can drift from code without validation in CI.",
+       "Code-first (annotations generate the spec) keeps them in sync but pushes design decisions into implementation.",
+       "Generated clients save effort but may be awkward; many teams wrap them."
+      ],
+      "numbers": [
+       "OpenAPI 3.1 aligns fully with JSON Schema.",
+       "Mock servers from the spec let frontend teams start immediately.",
+       "Linting (e.g. Spectral) enforces naming and error conventions across teams."
+      ],
+      "story": {
+       "title": "The frontend built against the wrong API",
+       "broke": "A frontend team built a checkout flow from a wiki page while the backend changed field names. Integration week turned into a rewrite.",
+       "found": "Dozens of mismatched fields surfaced only when the two were connected.",
+       "fixed": "The teams now agree an OpenAPI contract first, the frontend works against a mock server, and CI fails if the implementation doesn't match the spec."
+      },
+      "interview": [
+       {
+        "q": "What does an OpenAPI-based workflow look like?",
+        "a": "Design the spec, review it (API style guide, linting), generate mocks for consumers, generate or validate server code, run contract tests in CI, diff specs on PRs for breaking changes, publish docs and SDKs.",
+        "followUp": "How do you keep code and spec from drifting?"
+       },
+       {
+        "q": "Contract-first or code-first?",
+        "a": "Contract-first for public APIs and cross-team work, where the design needs review and parallel development. Code-first is fine for internal, fast-moving APIs if the spec is generated and checked in CI.",
+        "followUp": "Which would you use for a mobile app's BFF?"
+       }
+      ],
+      "quiz": [
+       {
+        "q": "A PR removes a response field that clients use. What catches it automatically?",
+        "right": "An OpenAPI diff check in CI",
+        "wrong": [
+         "A load test",
+         "A code formatter",
+         "Database migrations"
+        ],
+        "why": "The diff flags removed fields as breaking."
+       },
+       {
+        "q": "The frontend must start before the backend exists. What helps most?",
+        "right": "A mock server generated from the agreed OpenAPI spec",
+        "wrong": [
+         "Waiting for the backend",
+         "Reading the database schema",
+         "Writing the spec after launch"
+        ],
+        "why": "Mocks let both sides build against the same contract."
+       }
+      ]
+     }
     }
    ]
   },
@@ -650,7 +1834,8 @@
         "Resource owner password",
         "Implicit flow"
        ],
-       "why": "PKCE protects public clients that can't keep a secret."
+       "why": "PKCE protects public clients that can't keep a secret.",
+       "hint": "Mobile apps can't keep a client secret, so they need an extra proof."
       },
       {
        "q": "Is a JWT's payload secret?",
@@ -660,10 +1845,94 @@
         "Only the signature is readable",
         "Only with HTTPS"
        ],
-       "why": "The signature proves integrity, not confidentiality."
+       "why": "The signature proves integrity, not confidentiality.",
+       "hint": "Base64 is an encoding, not encryption."
       }
      ],
-     "lang": "http"
+     "lang": "http",
+     "beginner": {
+      "steps": [
+       "The user signs in with an identity provider (like Google or your auth server), not your app directly.",
+       "The app gets an authorization code, then exchanges it for tokens (with PKCE to prove it's the same app).",
+       "An access token (often a JWT) is sent on API calls: Authorization: Bearer <token>.",
+       "The API checks the token's signature, expiry, audience and scopes.",
+       "Access tokens are short-lived; a refresh token gets new ones without signing in again."
+      ],
+      "terms": [
+       {
+        "term": "OAuth 2",
+        "means": "A standard for granting apps access on a user's behalf."
+       },
+       {
+        "term": "OpenID Connect",
+        "means": "Adds login and an ID token on top of OAuth 2."
+       },
+       {
+        "term": "PKCE",
+        "means": "A proof that stops stolen authorization codes being used."
+       },
+       {
+        "term": "Scope",
+        "means": "What a token is allowed to do, like orders:read."
+       }
+      ],
+      "mixup": {
+       "myth": "A JWT is encrypted, so it can hold secrets.",
+       "truth": "A normal JWT is only signed and base64-encoded: anyone can read its contents. It proves who issued it, not that it's secret. Don't put sensitive data in it."
+      }
+     },
+     "advanced": {
+      "tradeoffs": [
+       "JWTs are verified without a database call but are hard to revoke before expiry; opaque tokens need introspection but revoke instantly.",
+       "Short access tokens limit damage from leaks; refresh token rotation detects theft.",
+       "Storing tokens in browser localStorage exposes them to XSS; httpOnly cookies are safer for web apps (with CSRF protection)."
+      ],
+      "numbers": [
+       "Typical access token lifetime: 5–60 minutes; refresh tokens: days to weeks, rotated on use.",
+       "Verify iss, aud, exp and signature algorithm on every token; reject alg=none.",
+       "Keys are published at a JWKS endpoint and rotated regularly."
+      ],
+      "story": {
+       "title": "The token that never expired",
+       "broke": "An API issued JWTs valid for one year. A leaked token from a developer's logs gave an attacker access to customer data for weeks after the developer left.",
+       "found": "Audit logs showed API calls using a token belonging to a former employee.",
+       "fixed": "Tokens now last 15 minutes with rotating refresh tokens, sessions are revoked on offboarding, and logs redact Authorization headers."
+      },
+      "interview": [
+       {
+        "q": "How should a mobile app log users in with OAuth?",
+        "a": "Authorization code flow with PKCE via the system browser, exchange the code for short-lived access and refresh tokens, store them in the platform's secure storage, rotate refresh tokens, and never embed a client secret in the app.",
+        "followUp": "Why not use the implicit flow?"
+       },
+       {
+        "q": "How do you revoke access with JWTs?",
+        "a": "Keep access tokens short, revoke the refresh token (so no new access tokens), and for urgent cases check a denylist of token ids or a user token version on sensitive endpoints.",
+        "followUp": "What's the trade-off of checking a denylist?"
+       }
+      ],
+      "quiz": [
+       {
+        "q": "What should an API check on every JWT?",
+        "right": "Signature, expiry, issuer, audience and scopes",
+        "wrong": [
+         "Only that it decodes",
+         "Only the username",
+         "That it's longer than 100 characters"
+        ],
+        "why": "Decoding proves nothing; the claims must be validated."
+       },
+       {
+        "q": "A single-page web app stores tokens in localStorage. Main risk?",
+        "right": "Any XSS bug can steal the tokens",
+        "wrong": [
+         "Tokens expire faster",
+         "CORS stops working",
+         "The API can't read them"
+        ],
+        "why": "JavaScript injected into the page can read localStorage."
+       }
+      ]
+     }
     },
     {
      "id": "api-ratelimit",
@@ -692,7 +1961,8 @@
         "503 always",
         "400 Bad Request"
        ],
-       "why": "Add Retry-After so clients know when to try again."
+       "why": "Add Retry-After so clients know when to try again.",
+       "hint": "The standard status code for 'slow down'."
       },
       {
        "q": "Why does a token bucket allow short bursts?",
@@ -702,10 +1972,94 @@
         "It resets every request",
         "It has no limit"
        ],
-       "why": "The long-run average still equals the refill rate."
+       "why": "The long-run average still equals the refill rate.",
+       "hint": "Tokens pile up while you're quiet."
       }
      ],
-     "lang": "http"
+     "lang": "http",
+     "beginner": {
+      "steps": [
+       "Each client gets a budget, like 100 requests per minute.",
+       "The gateway counts requests per API key (or user, or IP).",
+       "Under the limit: pass. Over it: reply 429 Too Many Requests.",
+       "Include headers so clients can behave: remaining requests and Retry-After.",
+       "Paid plans get bigger budgets; expensive endpoints get stricter ones."
+      ],
+      "terms": [
+       {
+        "term": "Rate limit",
+        "means": "A cap on requests per time window."
+       },
+       {
+        "term": "Quota",
+        "means": "A larger allowance, like 100,000 calls a month."
+       },
+       {
+        "term": "Token bucket",
+        "means": "Tokens refill steadily; each request uses one."
+       },
+       {
+        "term": "Retry-After",
+        "means": "How long to wait before trying again."
+       }
+      ],
+      "mixup": {
+       "myth": "Rate limits are only about stopping attackers.",
+       "truth": "They also protect you from buggy clients, keep one customer from slowing everyone (noisy neighbours) and control costs of expensive operations."
+      }
+     },
+     "advanced": {
+      "tradeoffs": [
+       "Per-key limits are fair but need accurate identity; IP limits punish users behind shared NATs.",
+       "Strict limits protect the system but frustrate legitimate bursts; token buckets allow short bursts.",
+       "Distributed counting (Redis) is accurate but adds a hop; local approximate limits are faster."
+      ],
+      "numbers": [
+       "Common headers: RateLimit-Limit, RateLimit-Remaining, RateLimit-Reset (IETF draft) or X-RateLimit-* equivalents.",
+       "Login and OTP endpoints: a handful of attempts per minute per account and IP.",
+       "Send Retry-After in seconds so clients can back off precisely."
+      ],
+      "story": {
+       "title": "One customer's script slowed everyone",
+       "broke": "A customer's sync job looped on an error and sent 3,000 requests a second. Shared databases slowed and every other customer saw timeouts.",
+       "found": "Gateway logs showed one API key responsible for 85% of traffic.",
+       "fixed": "Per-key token buckets with plan-based limits were added at the gateway, plus an alert when any key exceeds its limit repeatedly."
+      },
+      "interview": [
+       {
+        "q": "How would you rate limit a multi-tenant API?",
+        "a": "Per-tenant and per-key token buckets at the gateway (Redis-backed), tiered by plan, stricter limits on expensive endpoints, 429 with Retry-After and limit headers, plus global protection (load shedding) for overload.",
+        "followUp": "How do you handle a customer who needs a temporary boost?"
+       },
+       {
+        "q": "What should a client do on a 429?",
+        "a": "Stop and wait at least Retry-After, then retry with exponential back-off and jitter, and reduce its request rate; never retry immediately in a tight loop.",
+        "followUp": "How would you build this into an SDK?"
+       }
+      ],
+      "quiz": [
+       {
+        "q": "A client receives 429 with Retry-After: 20. Correct behaviour?",
+        "right": "Wait at least 20 seconds before retrying",
+        "wrong": [
+         "Retry immediately",
+         "Retry with a new API key",
+         "Treat it as a permanent failure"
+        ],
+        "why": "Retry-After says exactly when to come back."
+       },
+       {
+        "q": "Many users share one office IP and get blocked together. Better limit key?",
+        "right": "The API key or user id",
+        "wrong": [
+         "The IP address only",
+         "The request path",
+         "The User-Agent"
+        ],
+        "why": "Identity-based limits are fair to users behind shared addresses."
+       }
+      ]
+     }
     },
     {
      "id": "api-cors",
@@ -734,7 +2088,8 @@
         "The database",
         "The load balancer"
        ],
-       "why": "Servers only declare what they allow."
+       "why": "Servers only declare what they allow.",
+       "hint": "Which program reads these headers and decides?"
       },
       {
        "q": "When does a browser send a preflight OPTIONS request?",
@@ -744,10 +2099,93 @@
         "Only for HTTPS",
         "Only after a 401"
        ],
-       "why": "It asks permission before the real request."
+       "why": "It asks permission before the real request.",
+       "hint": "A simple GET doesn't need one; a JSON POST usually does."
       }
      ],
-     "lang": "http"
+     "lang": "http",
+     "beginner": {
+      "steps": [
+       "A web page from shop.com calls an API on api.shop.com: a cross-origin request.",
+       "Browsers block reading the response unless the API allows that origin.",
+       "The API allows it with headers like Access-Control-Allow-Origin: https://shop.com.",
+       "For JSON bodies or custom headers, the browser first sends an OPTIONS 'preflight' to ask permission.",
+       "CORS is enforced only by browsers; servers and scripts can call the API anyway."
+      ],
+      "terms": [
+       {
+        "term": "Origin",
+        "means": "Scheme + host + port, like https://shop.com."
+       },
+       {
+        "term": "CORS",
+        "means": "Cross-Origin Resource Sharing: rules for cross-origin browser requests."
+       },
+       {
+        "term": "Preflight",
+        "means": "An OPTIONS request the browser sends first to check permission."
+       },
+       {
+        "term": "Credentials",
+        "means": "Cookies or auth sent with cross-origin requests."
+       }
+      ],
+      "mixup": {
+       "myth": "CORS protects my API from unauthorised callers.",
+       "truth": "CORS only tells browsers which web pages may read responses. curl, mobile apps and attackers' servers ignore it. Authentication and authorisation still protect the API."
+      }
+     },
+     "advanced": {
+      "tradeoffs": [
+       "Allowing * is easy but can't be used with credentials and opens reading to any site.",
+       "Preflight caching (Access-Control-Max-Age) cuts extra requests but delays policy changes.",
+       "Serving the web app and API on the same origin (via a reverse proxy) avoids CORS entirely."
+      ],
+      "numbers": [
+       "Browsers cap preflight caching (e.g. Chrome at 2 hours) regardless of a higher Max-Age.",
+       "A preflight adds a full round trip before the real request on cache misses."
+      ],
+      "story": {
+       "title": "Reflecting any origin with credentials",
+       "broke": "An API echoed back whatever Origin it received in Access-Control-Allow-Origin and allowed credentials. A malicious site could read logged-in users' data through their browser.",
+       "found": "A penetration test demonstrated reading account details from another domain.",
+       "fixed": "The API now allows only a fixed list of trusted origins, and sensitive endpoints require a token header rather than cookies alone."
+      },
+      "interview": [
+       {
+        "q": "Why does my frontend get a CORS error when Postman works?",
+        "a": "Postman isn't a browser and doesn't enforce CORS. The browser saw a response without the right Access-Control-Allow-* headers (or a failed preflight), so it hid the response from the page.",
+        "followUp": "How would you debug the preflight?"
+       },
+       {
+        "q": "How do you configure CORS safely?",
+        "a": "Allow an explicit list of origins, only the methods and headers needed, credentials only if required (never with *), and a reasonable preflight max-age; or avoid CORS by serving from one origin.",
+        "followUp": "What's wrong with reflecting the Origin header?"
+       }
+      ],
+      "quiz": [
+       {
+        "q": "Who enforces CORS rules?",
+        "right": "The browser",
+        "wrong": [
+         "The database",
+         "The API gateway alone",
+         "The DNS server"
+        ],
+        "why": "Servers only send headers; browsers decide whether pages may read responses."
+       },
+       {
+        "q": "A page sends POST with Content-Type: application/json to another origin. What happens first?",
+        "right": "The browser sends an OPTIONS preflight",
+        "wrong": [
+         "Nothing special",
+         "The request is always blocked",
+         "The server redirects"
+        ],
+        "why": "JSON bodies make the request non-simple, requiring a preflight."
+       }
+      ]
+     }
     },
     {
      "id": "api-gateway",
@@ -776,7 +2214,8 @@
         "Database migrations",
         "UI rendering"
        ],
-       "why": "Business logic stays in services."
+       "why": "Business logic stays in services.",
+       "hint": "Think of things every endpoint needs, whatever it does."
       },
       {
        "q": "Why build a BFF for a mobile app?",
@@ -786,10 +2225,93 @@
         "To avoid authentication",
         "Because mobile can't call REST"
        ],
-       "why": "Calls between services are cheap; mobile round trips aren't."
+       "why": "Calls between services are cheap; mobile round trips aren't.",
+       "hint": "One screen needs data from five services."
       }
      ],
-     "lang": "yaml"
+     "lang": "yaml",
+     "beginner": {
+      "steps": [
+       "All outside requests enter through one front door: the API gateway.",
+       "It checks tokens, applies rate limits and routes each request to the right internal service.",
+       "It can also handle TLS, logging, request ids and simple transformations.",
+       "A BFF (backend for frontend) is a small service per app (mobile, web) that gathers data from several services for one screen.",
+       "Keep business logic in services, not in the gateway."
+      ],
+      "terms": [
+       {
+        "term": "API gateway",
+        "means": "The single entry point handling cross-cutting concerns."
+       },
+       {
+        "term": "Routing",
+        "means": "Sending a request to the right backend."
+       },
+       {
+        "term": "BFF",
+        "means": "A backend shaped for one frontend."
+       },
+       {
+        "term": "Cross-cutting concern",
+        "means": "Something every endpoint needs, like auth or logging."
+       }
+      ],
+      "mixup": {
+       "myth": "The gateway is a good place for business rules, so services stay simple.",
+       "truth": "Logic in the gateway becomes a shared bottleneck every team must change, and it's hard to test. Keep it to auth, routing, limits and observability; put business rules in services."
+      }
+     },
+     "advanced": {
+      "tradeoffs": [
+       "A managed gateway saves operations but can be costly per request; a self-hosted one (Envoy, Kong) gives control.",
+       "One BFF per client type fits each app well but means more services.",
+       "A gateway adds a hop and is a single point of failure unless run redundantly."
+      ],
+      "numbers": [
+       "A gateway hop typically adds ~1–10 ms.",
+       "Managed gateways often charge per million requests, which matters at high volume."
+      ],
+      "story": {
+       "title": "The gateway nobody could change",
+       "broke": "Over three years, teams added pricing rules, feature flags and data reshaping into the shared gateway config. Every change needed a platform-team review, and one bad rule took down all APIs.",
+       "found": "An incident review found 400 custom rules in the gateway, 60% of them business logic.",
+       "fixed": "Business logic moved into services and BFFs; the gateway kept auth, routing, rate limits and tracing, with changes deployed per route."
+      },
+      "interview": [
+       {
+        "q": "What belongs in an API gateway and what doesn't?",
+        "a": "Belongs: TLS, authentication, coarse authorisation, rate limiting, routing, request ids, logging, CORS. Doesn't: business rules, data aggregation for specific screens (BFF), or data transformations tied to one client.",
+        "followUp": "Where would you put request validation?"
+       },
+       {
+        "q": "When would you add a BFF?",
+        "a": "When clients (mobile vs web) need different data shapes, many round trips per screen, or client-specific auth flows. Each BFF is owned by the client team.",
+        "followUp": "What's the risk of many BFFs?"
+       }
+      ],
+      "quiz": [
+       {
+        "q": "Which task belongs in the API gateway?",
+        "right": "Verifying access tokens for every request",
+        "wrong": [
+         "Calculating order discounts",
+         "Choosing shipping carriers",
+         "Generating invoices"
+        ],
+        "why": "Auth is cross-cutting; business rules belong in services."
+       },
+       {
+        "q": "A mobile screen needs data from 6 services and is slow on cellular networks. Best fix?",
+        "right": "A mobile BFF that gathers the data server-side",
+        "wrong": [
+         "Make the app call all 6 in sequence",
+         "Move the logic into the database",
+         "Add a CDN for API calls"
+        ],
+        "why": "The BFF turns many cellular round trips into one."
+       }
+      ]
+     }
     }
    ]
   },
@@ -827,7 +2349,8 @@
         "201 Created with no Location",
         "500 if it takes long"
        ],
-       "why": "The client polls or waits for a callback."
+       "why": "The client polls or waits for a callback.",
+       "hint": "It's a 2xx code that means 'started, not done'."
       },
       {
        "q": "How does a receiver know a webhook really came from you?",
@@ -837,10 +2360,94 @@
         "Webhooks are always trusted",
         "It calls you back to ask"
        ],
-       "why": "Include a timestamp in the signed data to stop replays."
+       "why": "Include a timestamp in the signed data to stop replays.",
+       "hint": "Anyone can send an HTTP request to your endpoint; the signature is the proof."
       }
      ],
-     "lang": "http"
+     "lang": "http",
+     "beginner": {
+      "steps": [
+       "Some jobs take minutes: video processing, big reports.",
+       "The client POSTs the job; the server replies 202 Accepted with a Location like /jobs/77.",
+       "The client checks /jobs/77 for status (polling), or the server calls the client back later (a webhook).",
+       "Webhooks are signed with a shared secret (HMAC) so receivers can verify them.",
+       "Senders retry failed webhooks; receivers must handle duplicates."
+      ],
+      "terms": [
+       {
+        "term": "202 Accepted",
+        "means": "'I've started it; it isn't finished yet.'"
+       },
+       {
+        "term": "Polling",
+        "means": "Asking for status again every so often."
+       },
+       {
+        "term": "Webhook",
+        "means": "The server sends an HTTP request to the client when something happens."
+       },
+       {
+        "term": "HMAC signature",
+        "means": "A hash of the body with a shared secret that proves who sent it."
+       }
+      ],
+      "mixup": {
+       "myth": "For a long job, keep the HTTP request open until it finishes.",
+       "truth": "Long requests time out at load balancers and proxies (often 30–60 s), tie up servers and fail on mobile networks. Accept the job, return 202 and report progress separately."
+      }
+     },
+     "advanced": {
+      "tradeoffs": [
+       "Polling is simple and firewall-friendly but wastes requests; webhooks are efficient but need public endpoints and retries.",
+       "Server-Sent Events or WebSockets push progress live but need persistent connections.",
+       "Webhook retries with back-off improve delivery but require idempotent receivers."
+      ],
+      "numbers": [
+       "Many load balancers default to 60 s idle timeouts.",
+       "Typical webhook retry schedule: minutes to hours over 1–3 days.",
+       "Include a timestamp in the signed payload and reject old ones (e.g. older than 5 minutes) to stop replays."
+      ],
+      "story": {
+       "title": "The fake 'payment succeeded' webhook",
+       "broke": "A shop's webhook endpoint marked orders paid when it received a 'payment.succeeded' event, without checking a signature. Someone sent fake webhooks and got goods for free.",
+       "found": "Payment provider records had no matching payments for several 'paid' orders.",
+       "fixed": "The endpoint now verifies the HMAC signature and timestamp, and confirms the payment status with the provider's API before shipping."
+      },
+      "interview": [
+       {
+        "q": "Design an API for generating a large report.",
+        "a": "POST /reports returns 202 with Location /reports/{id}; GET shows status and progress; when done, a link to download (e.g. a pre-signed S3 URL); optional webhook or email on completion; idempotency key on creation.",
+        "followUp": "How would you expire old reports?"
+       },
+       {
+        "q": "How do you make webhooks reliable and secure?",
+        "a": "Sign payloads (HMAC with a per-receiver secret and timestamp), retry with back-off on non-2xx, include a unique event id for deduplication, provide a replay tool, and let receivers fetch the latest state via API.",
+        "followUp": "What should a receiver do before returning 200?"
+       }
+      ],
+      "quiz": [
+       {
+        "q": "A POST starts a job that takes 5 minutes. Best immediate response?",
+        "right": "202 Accepted with a Location header to the job's status",
+        "wrong": [
+         "200 after 5 minutes",
+         "500 to make the client retry",
+         "204 No Content"
+        ],
+        "why": "202 says the work was accepted and where to follow it."
+       },
+       {
+        "q": "Your webhook receiver gets the same event twice. Why, and what should it do?",
+        "right": "Senders retry, so it should deduplicate by event id",
+        "wrong": [
+         "It's an attack, so block the sender",
+         "Process both",
+         "Return 500 to stop retries"
+        ],
+        "why": "At-least-once delivery means duplicates are expected."
+       }
+      ]
+     }
     },
     {
      "id": "api-grpc",
@@ -869,7 +2476,8 @@
         "gRPC requires sequential numbers",
         "It slows compilation"
        ],
-       "why": "The wire format identifies fields by number."
+       "why": "The wire format identifies fields by number.",
+       "hint": "Only the number travels over the wire."
       },
       {
        "q": "Where is gRPC most common?",
@@ -879,10 +2487,94 @@
         "For static websites",
         "In email"
        ],
-       "why": "Public edges usually expose REST/JSON."
+       "why": "Public edges usually expose REST/JSON.",
+       "hint": "Browsers and public clients aren't its natural home."
       }
      ],
-     "lang": "proto"
+     "lang": "proto",
+     "beginner": {
+      "steps": [
+       "You describe the API in a .proto file: services, methods and message types.",
+       "Tools generate client and server code in many languages from it.",
+       "Messages are sent in compact binary (Protocol Buffers) over HTTP/2.",
+       "Each field has a number; the number, not the name, identifies it on the wire.",
+       "gRPC also supports streaming: server, client or both directions."
+      ],
+      "terms": [
+       {
+        "term": "gRPC",
+        "means": "A framework for calling remote methods with generated code."
+       },
+       {
+        "term": "Protocol Buffers",
+        "means": "A compact binary format defined by .proto files."
+       },
+       {
+        "term": "Field number",
+        "means": "The id that identifies a field in binary messages."
+       },
+       {
+        "term": "Streaming RPC",
+        "means": "A call that sends or receives many messages over time."
+       }
+      ],
+      "mixup": {
+       "myth": "Renaming or renumbering proto fields is a harmless refactor.",
+       "truth": "Names can change, but numbers are the wire contract. Reusing or changing a number makes old messages decode into the wrong field. Reserve retired numbers."
+      }
+     },
+     "advanced": {
+      "tradeoffs": [
+       "gRPC is fast and strongly typed but harder to use from browsers and to debug with simple tools.",
+       "HTTP/2 long-lived connections need L7 or client-side load balancing.",
+       "Generated code across languages is convenient but needs a shared proto repository and versioning."
+      ],
+      "numbers": [
+       "Protobuf messages are often 3–10× smaller than JSON equivalents.",
+       "Set deadlines on every call; gRPC propagates them to downstream calls.",
+       "Use reserved 5, 7; in .proto files to block reuse of removed field numbers."
+      ],
+      "story": {
+       "title": "Prices arriving as quantities",
+       "broke": "A team deleted field 4 (discount) from a proto and later added a new field quantity = 4. Old services still sent discount as field 4, which new ones read as quantity.",
+       "found": "Orders showed absurd quantities matching old discount values.",
+       "fixed": "The field was renumbered, old numbers were marked reserved, and a linter (buf breaking) now runs in CI."
+      },
+      "interview": [
+       {
+        "q": "When would you use gRPC instead of REST?",
+        "a": "Internal service-to-service calls needing low latency, strong typing, streaming, and many languages; not usually for public or browser-facing APIs (where REST/JSON or gRPC-Web via a proxy is easier).",
+        "followUp": "How do you expose a gRPC service to a web app?"
+       },
+       {
+        "q": "How do you evolve a protobuf schema safely?",
+        "a": "Only add fields with new numbers; never reuse numbers (mark them reserved); don't change types; treat all fields as optional; run breaking-change checks (buf) in CI.",
+        "followUp": "What happens to unknown fields in old clients?"
+       }
+      ],
+      "quiz": [
+       {
+        "q": "A removed proto field's number is reused for a new field. What happens?",
+        "right": "Old senders' data is decoded into the new field",
+        "wrong": [
+         "Nothing; names are checked",
+         "The build fails automatically",
+         "Messages get bigger"
+        ],
+        "why": "Numbers identify fields on the wire."
+       },
+       {
+        "q": "Scaling a gRPC service to more pods doesn't spread load. Likely cause?",
+        "right": "Long-lived HTTP/2 connections stay pinned to existing pods",
+        "wrong": [
+         "Protobuf is too slow",
+         "gRPC can't scale",
+         "The proto file is too large"
+        ],
+        "why": "Use L7 or client-side load balancing for per-request spread."
+       }
+      ]
+     }
     },
     {
      "id": "api-graphql",
@@ -911,7 +2603,8 @@
         "Schema versioning",
         "Rate limiting"
        ],
-       "why": "It collects keys during a tick and fetches them together."
+       "why": "It collects keys during a tick and fetches them together.",
+       "hint": "50 orders, each fetching its customer separately..."
       },
       {
        "q": "Why is HTTP caching harder with GraphQL?",
@@ -921,10 +2614,94 @@
         "Responses are binary",
         "It has no schema"
        ],
-       "why": "Caches key on URL and method; persisted GET queries help."
+       "why": "Caches key on URL and method; persisted GET queries help.",
+       "hint": "Everything goes to one URL, usually by POST."
       }
      ],
-     "lang": "graphql"
+     "lang": "graphql",
+     "beginner": {
+      "steps": [
+       "The server publishes a schema: types (Order, Customer) and their fields.",
+       "The client sends one query naming exactly the fields it needs.",
+       "The server runs resolvers for each field and returns one JSON response shaped like the query.",
+       "One request can fetch an order, its customer and its items together.",
+       "Batch lookups (DataLoader) so 50 orders don't trigger 50 separate customer queries."
+      ],
+      "terms": [
+       {
+        "term": "Schema",
+        "means": "The typed description of everything clients can query."
+       },
+       {
+        "term": "Resolver",
+        "means": "A function that fetches one field's data."
+       },
+       {
+        "term": "N+1 problem",
+        "means": "One query for a list, then one more per item."
+       },
+       {
+        "term": "DataLoader",
+        "means": "A utility that batches and caches lookups within a request."
+       }
+      ],
+      "mixup": {
+       "myth": "GraphQL is always faster than REST.",
+       "truth": "It cuts round trips and over-fetching, but naive resolvers cause N+1 queries, and HTTP caching is harder. Performance depends on batching, query limits and caching."
+      }
+     },
+     "advanced": {
+      "tradeoffs": [
+       "Flexible queries help many different clients but let them write very expensive queries; limit depth and complexity.",
+       "One endpoint simplifies clients but loses URL-based HTTP caching; persisted queries help.",
+       "Schema stitching or federation unifies many services but adds a gateway layer to run."
+      ],
+      "numbers": [
+       "Set query depth and cost limits; reject queries above them.",
+       "Persisted queries (hash → stored query) enable GET and CDN caching.",
+       "A DataLoader can turn 100 lookups into one batched query per field per request."
+      ],
+      "story": {
+       "title": "The query that fetched the whole database",
+       "broke": "A public GraphQL API allowed unlimited nesting. Someone queried users → friends → friends → friends five levels deep, and the server ran millions of resolver calls.",
+       "found": "Resolver traces showed one request generating 3 million database calls.",
+       "fixed": "They added depth and complexity limits, pagination on every list field, DataLoader batching and persisted queries for the official apps."
+      },
+      "interview": [
+       {
+        "q": "When would you choose GraphQL?",
+        "a": "When several clients need different shapes of related data, screens combine many sources, and teams want to evolve fields without versions. Less suited to simple CRUD, file uploads or heavy HTTP caching.",
+        "followUp": "What would you do for caching?"
+       },
+       {
+        "q": "How do you protect a GraphQL server?",
+        "a": "Depth and complexity limits, pagination on lists, timeouts, rate limits by cost, persisted queries for first-party apps, field-level authorisation and DataLoader batching.",
+        "followUp": "How would you measure query cost?"
+       }
+      ],
+      "quiz": [
+       {
+        "q": "A query for 100 orders triggers 100 customer lookups. Fix?",
+        "right": "Batch the customer lookups with a DataLoader",
+        "wrong": [
+         "Add more GraphQL servers",
+         "Remove the customer field",
+         "Use REST for customers"
+        ],
+        "why": "Batching turns N lookups into one."
+       },
+       {
+        "q": "A client sends a 12-level nested query that overloads the server. Prevention?",
+        "right": "Depth and complexity limits on queries",
+        "wrong": [
+         "A bigger database",
+         "Longer timeouts",
+         "Turning off the schema"
+        ],
+        "why": "Limits reject abusive queries before they run."
+       }
+      ]
+     }
     },
     {
      "id": "api-evolution",
@@ -953,7 +2730,8 @@
         "REST beats RPC",
         "Caches always go stale"
        ],
-       "why": "So even 'harmless' changes can break someone."
+       "why": "So even 'harmless' changes can break someone.",
+       "hint": "Someone relies on every observable detail."
       },
       {
        "q": "What's a brownout in API deprecation?",
@@ -963,10 +2741,94 @@
         "A slow network",
         "A CDN cache flush"
        ],
-       "why": "It's a gentle warning before the final sunset."
+       "why": "It's a gentle warning before the final sunset.",
+       "hint": "Switch it off briefly on purpose, and see who complains."
       }
      ],
-     "lang": "text"
+     "lang": "text",
+     "beginner": {
+      "steps": [
+       "Once clients use your API, everything they can observe becomes part of the contract.",
+       "Change additively: new fields, new endpoints, new optional parameters.",
+       "For breaking changes, deprecate first: mark it in the docs and send Deprecation and Sunset headers.",
+       "Measure who still uses the old behaviour, contact them, then run short planned outages (brownouts) to flush out the rest.",
+       "Remove it only after traffic reaches zero or the agreed date passes."
+      ],
+      "terms": [
+       {
+        "term": "Hyrum's law",
+        "means": "With enough users, every observable behaviour is depended on by someone."
+       },
+       {
+        "term": "Deprecation",
+        "means": "Announcing something will go away."
+       },
+       {
+        "term": "Brownout",
+        "means": "A short planned shutdown to reveal remaining users."
+       },
+       {
+        "term": "API governance",
+        "means": "Shared rules and reviews for how APIs are designed and changed."
+       }
+      ],
+      "mixup": {
+       "myth": "If it's not in the docs, I can change it freely.",
+       "truth": "Clients depend on undocumented behaviour too: field order, error wording, timing, default sorting. Changing it can still break them, so treat observable behaviour with care."
+      }
+     },
+     "advanced": {
+      "tradeoffs": [
+       "Strict governance keeps APIs consistent but slows teams; lightweight linting plus review for public APIs balances both.",
+       "Long deprecation periods are kind to clients but costly to maintain.",
+       "Brownouts surface hidden users safely but briefly hurt them; announce them first."
+      ],
+      "numbers": [
+       "Brownouts typically start with minutes and grow to hours in the weeks before removal.",
+       "Tag every request with a client id so you can contact remaining users.",
+       "Changelogs and SDK release notes are where most developers notice changes."
+      ],
+      "story": {
+       "title": "The sort order someone depended on",
+       "broke": "An API returned results sorted by id by accident. A database change made the order random, and a partner's reconciliation job, which assumed sorted results, silently skipped records.",
+       "found": "The partner's monthly totals stopped matching; nothing in the docs promised an order.",
+       "fixed": "The API now documents and guarantees sorting with an explicit sort parameter, and behaviour changes go through a review that considers Hyrum's law."
+      },
+      "interview": [
+       {
+        "q": "How do you retire an endpoint used by hundreds of clients?",
+        "a": "Announce deprecation with a date, add Deprecation/Sunset headers, provide a migration guide, track usage per client and contact heavy users, run brownouts, then remove after traffic hits zero or the date passes.",
+        "followUp": "What if a big customer can't migrate in time?"
+       },
+       {
+        "q": "What does good API governance look like?",
+        "a": "A style guide, linting in CI (naming, errors, pagination), design review for public APIs, breaking-change checks, a catalogue with owners, and consistent deprecation policy, without blocking small internal changes.",
+        "followUp": "How do you keep governance from slowing teams?"
+       }
+      ],
+      "quiz": [
+       {
+        "q": "A behaviour nobody documented changes and a client breaks. Which principle explains it?",
+        "right": "Hyrum's law",
+        "wrong": [
+         "Moore's law",
+         "Conway's law",
+         "Little's law"
+        ],
+        "why": "Enough users will depend on any observable behaviour."
+       },
+       {
+        "q": "Before removing an old endpoint, you switch it off for 30 minutes on a planned day. This is…",
+        "right": "A brownout",
+        "wrong": [
+         "A canary release",
+         "A blue-green deploy",
+         "A rollback"
+        ],
+        "why": "Planned short outages reveal clients that haven't migrated."
+       }
+      ]
+     }
     }
    ]
   }

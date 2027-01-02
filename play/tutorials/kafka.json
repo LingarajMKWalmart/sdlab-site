@@ -1,6 +1,6 @@
 {
  "format": 1,
- "version": 1,
+ "version": 2,
  "chapters": [
   {
    "id": "kafka-basics",
@@ -36,7 +36,8 @@
         "It moves to another topic",
         "It's marked invisible to others"
        ],
-       "why": "Other consumers and replays can still read it."
+       "why": "Other consumers and replays can still read it.",
+       "hint": "Think 'log', not 'queue'."
       },
       {
        "q": "What replaced ZooKeeper in Kafka 4.0?",
@@ -46,10 +47,94 @@
         "Consul",
         "Nothing; ZooKeeper is still required"
        ],
-       "why": "Metadata is managed inside Kafka itself."
+       "why": "Metadata is managed inside Kafka itself.",
+       "hint": "Kafka 4.0 removed an external coordination service in favour of its own Raft-based quorum."
       }
      ],
-     "lang": "bash"
+     "lang": "bash",
+     "beginner": {
+      "steps": [
+       "A service writes an event, 'OrderPlaced', to Kafka.",
+       "Kafka appends it to the end of a log on disk and keeps it (say, for 7 days).",
+       "Any number of other services read the log at their own pace.",
+       "Reading doesn't remove the event; each reader just remembers how far it got (its offset).",
+       "A new service can even start from the beginning and replay history."
+      ],
+      "terms": [
+       {
+        "term": "Event",
+        "means": "A record of something that happened."
+       },
+       {
+        "term": "Log",
+        "means": "An append-only, ordered list of events."
+       },
+       {
+        "term": "Broker",
+        "means": "A Kafka server storing part of the logs."
+       },
+       {
+        "term": "Offset",
+        "means": "An event's position in the log; readers track theirs."
+       }
+      ],
+      "mixup": {
+       "myth": "Kafka is a queue: once a message is consumed, it's gone.",
+       "truth": "Kafka is a log. Events stay until retention removes them, and many independent consumers can read the same events, or re-read them later."
+      }
+     },
+     "advanced": {
+      "tradeoffs": [
+       "A durable, replayable log enables many consumers and reprocessing, at the cost of running a distributed system.",
+       "Retention by time or size keeps disks bounded but means very old events are gone unless you use compaction or tiered storage.",
+       "Kafka is heavier than a simple queue (SQS) for basic background jobs."
+      ],
+      "numbers": [
+       "A modest Kafka cluster handles hundreds of MB/s; single brokers often sustain 50–200 MB/s of writes.",
+       "End-to-end latency is typically a few to tens of milliseconds.",
+       "Default retention is 7 days (retention.ms = 604800000)."
+      ],
+      "story": {
+       "title": "Replaying a week to fix a bug",
+       "broke": "A pricing bug wrote wrong totals into an analytics store for three days.",
+       "found": "The bug was spotted in reports, and all the original OrderPlaced events were still in Kafka within retention.",
+       "fixed": "The team fixed the consumer, reset its offsets to three days back and replayed the events into a fresh table, then swapped it in. No data had to be reconstructed by hand."
+      },
+      "interview": [
+       {
+        "q": "Why would you use Kafka instead of direct service calls?",
+        "a": "To decouple producers from consumers in time and availability, let many services react to the same events, absorb bursts, and keep a replayable history for new consumers, analytics and recovery.",
+        "followUp": "What's a case where a direct call is better?"
+       },
+       {
+        "q": "What's the difference between Kafka and a traditional message queue?",
+        "a": "Kafka is a partitioned, replicated log with retention: consumers track offsets and can replay, and ordering is per partition. Queues usually delete messages once acknowledged and focus on distributing work.",
+        "followUp": "When would you pick SQS over Kafka?"
+       }
+      ],
+      "quiz": [
+       {
+        "q": "A new fraud service needs the last 5 days of payments. With 7-day retention, it can…",
+        "right": "Start its consumer group from the earliest offset and replay",
+        "wrong": [
+         "Only see events from now on",
+         "Ask producers to resend",
+         "Read the database instead"
+        ],
+        "why": "Events stay in the log, so new consumers can read history."
+       },
+       {
+        "q": "Three services consume the same topic with different groups. How many copies of each event do they get in total?",
+        "right": "One each: every group reads every event",
+        "wrong": [
+         "Only one service gets each event",
+         "Kafka duplicates events per partition",
+         "None until they ack"
+        ],
+        "why": "Each consumer group tracks its own offsets independently."
+       }
+      ]
+     }
     },
     {
      "id": "kafka-partitions",
@@ -78,7 +163,8 @@
         "Across all topics",
         "Only for null keys"
        ],
-       "why": "Use a key to keep related events in one partition."
+       "why": "Use a key to keep related events in one partition.",
+       "hint": "Each partition is its own ordered log."
       },
       {
        "q": "Why is adding partitions to a keyed topic risky?",
@@ -88,10 +174,94 @@
         "It's not possible",
         "It disables replication"
        ],
-       "why": "hash % N changes when N changes."
+       "why": "hash % N changes when N changes.",
+       "hint": "hash(key) mod number-of-partitions changes when the number changes."
       }
      ],
-     "lang": "java"
+     "lang": "java",
+     "beginner": {
+      "steps": [
+       "A topic is a named stream, like 'orders'.",
+       "It's split into partitions so it can be spread across brokers and read in parallel.",
+       "Each event has a key, say the order's customer id. The same key always goes to the same partition.",
+       "Within one partition, events stay in order. Across partitions there's no order.",
+       "So pick the key by what must stay in order: all events for one order, or one account."
+      ],
+      "terms": [
+       {
+        "term": "Topic",
+        "means": "A named stream of events."
+       },
+       {
+        "term": "Partition",
+        "means": "An ordered, separate log that holds part of a topic."
+       },
+       {
+        "term": "Key",
+        "means": "The value whose hash picks the partition."
+       },
+       {
+        "term": "Hot partition",
+        "means": "One partition getting far more events than the others."
+       }
+      ],
+      "mixup": {
+       "myth": "Kafka keeps all events of a topic in order.",
+       "truth": "Order is guaranteed only within a partition. If order matters for an entity, give its events the same key so they share a partition."
+      }
+     },
+     "advanced": {
+      "tradeoffs": [
+       "More partitions allow more parallel consumers but add broker overhead, longer failovers and more open files.",
+       "Keying by entity keeps per-entity order but risks hot partitions for very busy entities.",
+       "Null keys spread load evenly but give no ordering."
+      ],
+      "numbers": [
+       "A common starting point: a few to a few dozen partitions per topic; size from target throughput ÷ per-consumer throughput.",
+       "Partition = hash(key) % N, so changing N remaps most keys.",
+       "Modern KRaft clusters support very many partitions, but each still costs memory and recovery time."
+      ],
+      "story": {
+       "title": "Out-of-order refunds",
+       "broke": "An orders topic was produced with null keys. An OrderCancelled event for order 901 was processed before OrderPlaced, and refunds failed.",
+       "found": "Consumer logs showed the two events on different partitions handled by different consumers.",
+       "fixed": "Events were keyed by order id, so every event for one order lands on one partition and is processed in order."
+      },
+      "interview": [
+       {
+        "q": "How do you choose a partition key?",
+        "a": "By what needs ordering and even spread: usually the entity id (order, account, device). Check for skew (a few huge entities) and consider a composite key or splitting hot entities.",
+        "followUp": "What if one customer produces 40% of events?"
+       },
+       {
+        "q": "Can you increase partitions later?",
+        "a": "Yes, but keyed events then map to different partitions, so per-key order breaks across the change. Plan partition counts up front, or migrate to a new topic with a controlled cutover.",
+        "followUp": "How would you migrate safely?"
+       }
+      ],
+      "quiz": [
+       {
+        "q": "Events for one bank account must be processed in order. What's the key?",
+        "right": "The account id",
+        "wrong": [
+         "A random UUID",
+         "No key (null)",
+         "The event timestamp"
+        ],
+        "why": "Same key, same partition, preserved order."
+       },
+       {
+        "q": "One partition has 10× the traffic of the others. Most likely cause?",
+        "right": "A hot key producing far more events than others",
+        "wrong": [
+         "Too many consumers",
+         "Retention too long",
+         "acks=all"
+        ],
+        "why": "Skewed keys concentrate load on one partition."
+       }
+      ]
+     }
     },
     {
      "id": "kafka-producer",
@@ -120,7 +290,8 @@
         "linger.ms=0",
         "retries=0"
        ],
-       "why": "Combine with min.insync.replicas."
+       "why": "Combine with min.insync.replicas.",
+       "hint": "Think about 'every in-sync replica confirms'."
       },
       {
        "q": "What does an idempotent producer prevent?",
@@ -130,10 +301,94 @@
         "Data loss on disk failure",
         "Slow consumers"
        ],
-       "why": "Brokers drop repeated sequence numbers."
+       "why": "Brokers drop repeated sequence numbers.",
+       "hint": "A retry after a lost acknowledgement would otherwise write the event again."
       }
      ],
-     "lang": "java"
+     "lang": "java",
+     "beginner": {
+      "steps": [
+       "Your service creates an event and calls send().",
+       "The producer batches events going to the same partition for a few milliseconds.",
+       "It sends the batch to the partition's leader broker.",
+       "With acks=all, the leader waits until enough replicas have it before confirming.",
+       "If sending fails, the producer retries; idempotence stops retries from creating duplicates."
+      ],
+      "terms": [
+       {
+        "term": "acks",
+        "means": "How many replicas must confirm a write: 0, 1 or all."
+       },
+       {
+        "term": "Batching (linger.ms)",
+        "means": "Waiting briefly to send many events together."
+       },
+       {
+        "term": "Idempotent producer",
+        "means": "Retries can't write the same event twice."
+       },
+       {
+        "term": "Compression",
+        "means": "Shrinking batches (lz4, zstd) to save network and disk."
+       }
+      ],
+      "mixup": {
+       "myth": "acks=1 is safe enough; the leader has the data.",
+       "truth": "If the leader fails before followers copy it, the event is lost even though the producer got an OK. Use acks=all with min.insync.replicas=2 for data that matters."
+      }
+     },
+     "advanced": {
+      "tradeoffs": [
+       "acks=all is durable but adds a little latency; acks=1 is faster but can lose data on failover.",
+       "Larger batches and compression raise throughput and cut cost, at the cost of a few ms latency.",
+       "Idempotence (the default in modern clients) is nearly free; keep it on."
+      ],
+      "numbers": [
+       "linger.ms of 5–20 ms with batch.size 64–256 KB often boosts throughput several times.",
+       "zstd or lz4 compression commonly shrinks JSON events 3–5×.",
+       "Modern Kafka clients default to acks=all and enable.idempotence=true."
+      ],
+      "story": {
+       "title": "The 'successful' writes that vanished",
+       "broke": "A team ran acks=1 for speed. A broker crashed seconds after confirming a batch; the new leader never had it, and 40,000 payment events disappeared.",
+       "found": "Reconciliation found payments in the provider's records with no event in Kafka.",
+       "fixed": "Producers moved to acks=all with min.insync.replicas=2 and idempotence on; throughput stayed high thanks to batching and compression."
+      },
+      "interview": [
+       {
+        "q": "How do you configure a producer so no confirmed event is lost?",
+        "a": "acks=all, enable.idempotence=true, retries high with delivery.timeout.ms bounded, topic replication factor 3 with min.insync.replicas=2, and handling send failures (callback) in your code.",
+        "followUp": "What does the application do if send() finally fails?"
+       },
+       {
+        "q": "How would you raise producer throughput?",
+        "a": "Increase linger.ms and batch.size, enable compression (lz4/zstd), use async sends with callbacks, add partitions if a single partition is the limit, and keep messages small.",
+        "followUp": "What's the latency cost of linger.ms = 20?"
+       }
+      ],
+      "quiz": [
+       {
+        "q": "A producer retries after a timeout and the topic shows duplicates. Which setting prevents them?",
+        "right": "enable.idempotence=true",
+        "wrong": [
+         "acks=0",
+         "linger.ms=0",
+         "compression.type=none"
+        ],
+        "why": "The broker de-duplicates retries using producer id and sequence numbers."
+       },
+       {
+        "q": "Throughput is low with tiny, frequent sends. Cheapest improvement?",
+        "right": "Raise linger.ms and batch size, and turn on compression",
+        "wrong": [
+         "Add 10 more brokers",
+         "Use acks=0",
+         "Create a topic per message type"
+        ],
+        "why": "Bigger, compressed batches cut per-request overhead."
+       }
+      ]
+     }
     },
     {
      "id": "kafka-consumer",
@@ -162,7 +417,8 @@
         "1",
         "60"
        ],
-       "why": "One partition goes to one consumer in a group."
+       "why": "One partition goes to one consumer in a group.",
+       "hint": "Count partitions, not consumers."
       },
       {
        "q": "Committing offsets after processing gives…",
@@ -172,10 +428,94 @@
         "At-most-once",
         "No guarantees"
        ],
-       "why": "A crash before the commit replays the batch."
+       "why": "A crash before the commit replays the batch.",
+       "hint": "What happens if you crash after processing but before committing?"
       }
      ],
-     "lang": "java"
+     "lang": "java",
+     "beginner": {
+      "steps": [
+       "Consumers join a consumer group for a topic.",
+       "Kafka assigns each partition to exactly one consumer in the group.",
+       "Each consumer reads its partitions in order and processes events.",
+       "After processing, it commits its offset: 'I'm done up to here'.",
+       "If a consumer dies, its partitions move to others, which continue from the last committed offset."
+      ],
+      "terms": [
+       {
+        "term": "Consumer group",
+        "means": "Consumers sharing a topic's partitions."
+       },
+       {
+        "term": "Assignment",
+        "means": "Which consumer reads which partition."
+       },
+       {
+        "term": "Commit",
+        "means": "Saving the offset you've processed up to."
+       },
+       {
+        "term": "Lag",
+        "means": "How far a consumer is behind the newest event."
+       }
+      ],
+      "mixup": {
+       "myth": "Adding more consumers always makes processing faster.",
+       "truth": "Each partition goes to only one consumer in a group. With 6 partitions, the 7th consumer sits idle. To scale further, add partitions or speed up each consumer."
+      }
+     },
+     "advanced": {
+      "tradeoffs": [
+       "Committing after processing gives at-least-once (possible duplicates); committing before gives at-most-once (possible loss).",
+       "Auto-commit is easy but can commit events not yet processed if your code is asynchronous.",
+       "Processing in parallel inside a consumer raises throughput but complicates ordering and commits."
+      ],
+      "numbers": [
+       "Lag = log end offset − committed offset, per partition.",
+       "max.poll.records (default 500) and max.poll.interval.ms (default 5 min) bound how much work one poll may take.",
+       "Consumers ≤ partitions; extra consumers are standby capacity."
+      ],
+      "story": {
+       "title": "Ten new consumers, no speed-up",
+       "broke": "During a backlog, the team scaled consumers from 6 to 16. Lag didn't change.",
+       "found": "The topic had 6 partitions, so 10 consumers had nothing assigned.",
+       "fixed": "They raised partitions to 24 on a new topic with a planned cutover, and optimised per-event processing with batched database writes."
+      },
+      "interview": [
+       {
+        "q": "How do you make a consumer process each event effectively once?",
+        "a": "Commit after processing (at-least-once) and make processing idempotent: dedupe by event id in the database, use upserts, or store offsets with the results in one transaction.",
+        "followUp": "Where would you store the processed event ids?"
+       },
+       {
+        "q": "Your consumer lag grows every evening. What do you look at?",
+        "a": "Per-partition lag (hot key vs everywhere), processing time per event, downstream latency (database), rebalances, and consumer CPU. Fixes: batching writes, more partitions and consumers, or faster dependencies.",
+        "followUp": "How would you tell a hot key from general slowness?"
+       }
+      ],
+      "quiz": [
+       {
+        "q": "A topic has 12 partitions and a group has 4 consumers. Each consumer reads…",
+        "right": "About 3 partitions",
+        "wrong": [
+         "All 12 partitions",
+         "One partition",
+         "Random events from any partition"
+        ],
+        "why": "Partitions are divided among the group's consumers."
+       },
+       {
+        "q": "A consumer commits offsets before processing and then crashes. Result?",
+        "right": "Those events are skipped (at-most-once)",
+        "wrong": [
+         "They're processed twice",
+         "Kafka replays them automatically",
+         "Nothing happens"
+        ],
+        "why": "The committed position says they're done, so no one processes them."
+       }
+      ]
+     }
     }
    ]
   },
@@ -213,7 +553,8 @@
         "Exactly-once",
         "No delivery"
        ],
-       "why": "Crashes cause redelivery."
+       "why": "Crashes cause redelivery.",
+       "hint": "Think about the crash right after the work is done."
       },
       {
        "q": "Can Kafka transactions make sending an email exactly-once?",
@@ -223,10 +564,94 @@
         "Only with acks=all",
         "Only with ZooKeeper"
        ],
-       "why": "EOS covers Kafka-to-Kafka flows."
+       "why": "EOS covers Kafka-to-Kafka flows.",
+       "hint": "An email can't be pulled back."
       }
      ],
-     "lang": "java"
+     "lang": "java",
+     "beginner": {
+      "steps": [
+       "At-most-once: commit first, then process. A crash means some events are never handled.",
+       "At-least-once: process first, then commit. A crash means some events are handled twice.",
+       "Exactly-once: each event affects the result once.",
+       "Inside Kafka (read, transform, write back to Kafka), transactions can give exactly-once.",
+       "For anything outside Kafka (database, email), use at-least-once plus idempotent processing."
+      ],
+      "terms": [
+       {
+        "term": "Delivery semantics",
+        "means": "How often an event may be processed: at most, at least or exactly once."
+       },
+       {
+        "term": "Idempotent processing",
+        "means": "Doing it twice gives the same result as once."
+       },
+       {
+        "term": "Deduplication",
+        "means": "Skipping events already handled, by id."
+       },
+       {
+        "term": "Side effect",
+        "means": "Something outside the system, like an email or card charge."
+       }
+      ],
+      "mixup": {
+       "myth": "Turning on Kafka exactly-once makes my whole pipeline exactly-once.",
+       "truth": "Kafka's exactly-once covers reads and writes within Kafka. Calling an API, sending an email or writing a database outside the transaction can still happen twice; those need idempotency."
+      }
+     },
+     "advanced": {
+      "tradeoffs": [
+       "At-least-once plus idempotency is the practical default for most systems.",
+       "Kafka transactions add latency and complexity; use them for Kafka-to-Kafka stream processing.",
+       "At-most-once suits telemetry where an occasional loss is fine and duplicates are worse."
+      ],
+      "numbers": [
+       "Dedupe stores usually keep event ids for the retention window or a few days.",
+       "Upserts keyed by a natural id make many consumers idempotent for free.",
+       "Transactional commits add roughly a few to tens of ms per transaction."
+      ],
+      "story": {
+       "title": "Two welcome emails",
+       "broke": "A consumer sent a welcome email and then committed. It crashed between the two during a deploy; after restart it sent the email again to thousands of users.",
+       "found": "Duplicate emails matched a deploy; logs showed reprocessing from the last committed offset.",
+       "fixed": "The consumer now records 'welcome sent for user X' in a table with a unique constraint before sending, so a reprocessed event is skipped."
+      },
+      "interview": [
+       {
+        "q": "Can you get exactly-once delivery end to end?",
+        "a": "Not in general across external systems; you get at-least-once delivery plus idempotent effects. Within Kafka, transactions give exactly-once for consume-transform-produce.",
+        "followUp": "How would you make a card charge idempotent?"
+       },
+       {
+        "q": "How do you choose between at-most-once and at-least-once?",
+        "a": "Ask which is worse for the business: losing an event or doing it twice. Payments and orders: at-least-once with idempotency. High-volume metrics: at-most-once may be fine.",
+        "followUp": "Give an example where duplicates are worse than loss."
+       }
+      ],
+      "quiz": [
+       {
+        "q": "A consumer writes each event to Postgres and may crash before committing. How do you avoid duplicate rows?",
+        "right": "Upsert by event id (or a unique constraint)",
+        "wrong": [
+         "Commit offsets before writing",
+         "Use acks=0",
+         "Use one partition"
+        ],
+        "why": "Idempotent writes make reprocessing harmless."
+       },
+       {
+        "q": "Which workload can reasonably accept at-most-once?",
+        "right": "High-volume click metrics where a tiny loss is fine",
+        "wrong": [
+         "Payment captures",
+         "Order placements",
+         "Bank transfers"
+        ],
+        "why": "Losing a few clicks costs little; losing payments is unacceptable."
+       }
+      ]
+     }
     },
     {
      "id": "kafka-eos",
@@ -255,7 +680,8 @@
         "Disk failures",
         "Hot partitions"
        ],
-       "why": "Old instances get fenced."
+       "why": "Old instances get fenced.",
+       "hint": "A restarted instance and its old copy both think they're the producer."
       },
       {
        "q": "Which consumer setting hides aborted transactional records?",
@@ -265,10 +691,94 @@
         "enable.auto.commit=false",
         "max.poll.records=1"
        ],
-       "why": "Only committed records are returned."
+       "why": "Only committed records are returned.",
+       "hint": "Consumers choose whether to see uncommitted data."
       }
      ],
-     "lang": "java"
+     "lang": "java",
+     "beginner": {
+      "steps": [
+       "An idempotent producer tags each batch with a producer id and sequence number.",
+       "The broker ignores a batch it has already written, so retries don't duplicate.",
+       "A transactional producer can write to several partitions and commit offsets, all or nothing.",
+       "Consumers with isolation.level=read_committed only see committed transactions.",
+       "A stable transactional.id fences off an old 'zombie' instance after a restart."
+      ],
+      "terms": [
+       {
+        "term": "Idempotent producer",
+        "means": "Broker de-duplicates retried batches."
+       },
+       {
+        "term": "Transaction",
+        "means": "Several writes that become visible together, or not at all."
+       },
+       {
+        "term": "read_committed",
+        "means": "A consumer setting that hides aborted transactional data."
+       },
+       {
+        "term": "Zombie producer",
+        "means": "An old instance still running after a replacement started."
+       }
+      ],
+      "mixup": {
+       "myth": "Idempotent producers give exactly-once processing.",
+       "truth": "They only prevent duplicates from producer retries. Exactly-once consume-transform-produce also needs transactions that include the consumer's offsets."
+      }
+     },
+     "advanced": {
+      "tradeoffs": [
+       "Transactions give exactly-once inside Kafka but add coordination and slightly higher latency.",
+       "read_committed consumers wait for transactions to finish, which delays reads by up to a transaction's duration.",
+       "Kafka Streams with processing.guarantee=exactly_once_v2 hides most of this complexity."
+      ],
+      "numbers": [
+       "Transaction timeouts default to 60 s (transaction.timeout.ms).",
+       "Each transactional.id should map to one logical producer (often one per input partition or task).",
+       "Idempotence adds negligible overhead and is on by default in modern clients."
+      ],
+      "story": {
+       "title": "The zombie that wrote twice",
+       "broke": "A stream processor paused for a long GC; Kubernetes started a replacement. The old instance resumed and wrote its results too, creating duplicates downstream.",
+       "found": "Output showed the same aggregate written twice with different producer ids.",
+       "fixed": "The app moved to transactions with a stable transactional.id per task. The broker now fences the old instance: its writes fail with a ProducerFenced error."
+      },
+      "interview": [
+       {
+        "q": "How does Kafka achieve exactly-once for a consume-transform-produce app?",
+        "a": "A transactional producer writes output records and the consumer's offsets in one transaction; downstream consumers use read_committed; a stable transactional.id fences zombies.",
+        "followUp": "What happens if the app crashes mid-transaction?"
+       },
+       {
+        "q": "What's the difference between idempotence and transactions?",
+        "a": "Idempotence makes a single producer's retries to one partition safe. Transactions make writes across partitions (and offset commits) atomic.",
+        "followUp": "When would idempotence alone be enough?"
+       }
+      ],
+      "quiz": [
+       {
+        "q": "A stream app must not double-count if it crashes after writing output but before committing offsets. Use…",
+        "right": "A transaction that includes both the output and the offsets",
+        "wrong": [
+         "acks=1",
+         "Auto-commit every second",
+         "A bigger batch size"
+        ],
+        "why": "Committing both atomically means a crash leaves neither or both."
+       },
+       {
+        "q": "Downstream consumers see records from aborted transactions. Fix?",
+        "right": "Set their isolation level to read committed",
+        "wrong": [
+         "Use more partitions",
+         "Turn off idempotence",
+         "Increase retention"
+        ],
+        "why": "The default read_uncommitted shows all records, including aborted ones."
+       }
+      ]
+     }
     },
     {
      "id": "kafka-errors",
@@ -297,7 +807,8 @@
         "Be silently skipped",
         "Stop the consumer permanently"
        ],
-       "why": "It will never succeed on retry."
+       "why": "It will never succeed on retry.",
+       "hint": "Some failures will never succeed, however many times you try."
       },
       {
        "q": "Downside of non-blocking retry topics?",
@@ -307,10 +818,94 @@
         "They need ZooKeeper",
         "They're always slower"
        ],
-       "why": "Later events overtake the retried one."
+       "why": "Later events overtake the retried one.",
+       "hint": "Moving a message to another topic means later messages for the same key can overtake it."
       }
      ],
-     "lang": "java"
+     "lang": "java",
+     "beginner": {
+      "steps": [
+       "A consumer gets an event it can't process.",
+       "If the error is temporary (database busy), retry with back-off.",
+       "If it keeps failing or can never work (bad format), send it to a dead-letter topic (DLT) and move on.",
+       "Record why it failed with the event, in headers.",
+       "After fixing the cause, replay events from the DLT."
+      ],
+      "terms": [
+       {
+        "term": "Poison message",
+        "means": "An event that fails every time it's processed."
+       },
+       {
+        "term": "Dead-letter topic (DLT)",
+        "means": "Where failed events are parked for later."
+       },
+       {
+        "term": "Retry topic",
+        "means": "A separate topic for delayed retries without blocking."
+       },
+       {
+        "term": "Blocking retry",
+        "means": "Retrying in place, holding up the partition."
+       }
+      ],
+      "mixup": {
+       "myth": "Just retry failed events until they succeed.",
+       "truth": "A poison message retried forever blocks its whole partition: nothing behind it gets processed. Limit retries, then dead-letter it."
+      }
+     },
+     "advanced": {
+      "tradeoffs": [
+       "Blocking retries keep order but stall the partition; non-blocking retry topics keep flowing but can reorder.",
+       "DLTs need ownership, alerts and a replay tool, or they silently fill up.",
+       "Validation at the producer (schemas) prevents many poison messages."
+      ],
+      "numbers": [
+       "Typical policy: a few quick retries (ms to seconds), then retry topics at 1 min, 10 min, then DLT.",
+       "Alert when DLT volume rises above a small baseline.",
+       "Deserialisation errors should go straight to the DLT with no retries."
+      ],
+      "story": {
+       "title": "One bad event stopped a partition for 6 hours",
+       "broke": "A producer bug sent an event with a malformed date. The consumer threw, retried forever, and every later event on that partition waited, delaying orders for one-twelfth of customers.",
+       "found": "Lag grew on exactly one partition while the others were at zero.",
+       "fixed": "The consumer now sends deserialisation errors straight to the DLT, limits other retries, and alerts on DLT writes; the producer validates against a schema."
+      },
+      "interview": [
+       {
+        "q": "Design error handling for a Kafka consumer that writes to a payment API.",
+        "a": "Classify errors: retryable (timeouts, 5xx, 429) with bounded back-off; non-retryable (validation, 4xx) to the DLT with headers; idempotency keys on API calls; DLT alerting and a replay tool; ordering considerations for the account.",
+        "followUp": "How would you replay a DLT safely?"
+       },
+       {
+        "q": "What's the trade-off of retry topics?",
+        "a": "They keep the main partition moving, but a failed event for key K can be overtaken by later events for K, breaking order. Use them only when order doesn't matter, or park all later events for that key too.",
+        "followUp": "How would you keep order for a key during retries?"
+       }
+      ],
+      "quiz": [
+       {
+        "q": "A consumer can't parse an event. Best action?",
+        "right": "Send it to the dead-letter topic without retrying",
+        "wrong": [
+         "Retry it forever",
+         "Skip it silently",
+         "Stop the whole consumer group"
+        ],
+        "why": "A parse error won't fix itself; park it and keep going."
+       },
+       {
+        "q": "One partition's lag grows while the rest are at zero. Likely cause?",
+        "right": "A poison message being retried on that partition",
+        "wrong": [
+         "Too many consumers",
+         "Retention too short",
+         "The producer uses compression"
+        ],
+        "why": "Blocking retries stall a single partition."
+       }
+      ]
+     }
     },
     {
      "id": "kafka-schemas",
@@ -339,7 +934,8 @@
         "Consumer lag",
         "Topic retention"
        ],
-       "why": "Incompatible changes are rejected."
+       "why": "Incompatible changes are rejected.",
+       "hint": "Think of what the registry checks when a new version arrives."
       },
       {
        "q": "Adding a new field is backward compatible when…",
@@ -349,10 +945,94 @@
         "It changes an existing type",
         "It's at the start"
        ],
-       "why": "Old records get the default when read with the new schema."
+       "why": "Old records get the default when read with the new schema.",
+       "hint": "Old events don't have the new field. What would a reader use?"
       }
      ],
-     "lang": "json"
+     "lang": "json",
+     "beginner": {
+      "steps": [
+       "Producers and consumers must agree on what an event looks like.",
+       "Define the event with a schema (Avro, Protobuf or JSON Schema).",
+       "Register it in a schema registry; each message carries a small schema id.",
+       "When you change the schema, the registry checks it's compatible with older versions.",
+       "Add fields with defaults; don't remove or rename fields consumers still use."
+      ],
+      "terms": [
+       {
+        "term": "Schema",
+        "means": "A formal description of an event's fields and types."
+       },
+       {
+        "term": "Schema registry",
+        "means": "A service storing schema versions and checking compatibility."
+       },
+       {
+        "term": "Backward compatible",
+        "means": "New consumers can read old events."
+       },
+       {
+        "term": "Forward compatible",
+        "means": "Old consumers can read new events."
+       }
+      ],
+      "mixup": {
+       "myth": "JSON without a schema is flexible, so it's better.",
+       "truth": "Without a schema, a producer's small change can break every consumer silently at runtime. Schemas turn that into a failed check before deploy."
+      }
+     },
+     "advanced": {
+      "tradeoffs": [
+       "Avro and Protobuf are compact and strongly typed but need tooling; JSON Schema is readable but larger.",
+       "Strict compatibility rules protect consumers but make big changes a multi-step migration.",
+       "Schema ids in each message add a few bytes but let events be decoded years later."
+      ],
+      "numbers": [
+       "Avro/Protobuf events are often 2–5× smaller than equivalent JSON.",
+       "Confluent-style framing: 1 magic byte + 4-byte schema id before the payload.",
+       "Common default compatibility mode: BACKWARD."
+      ],
+      "story": {
+       "title": "A renamed field broke six consumers",
+       "broke": "A producer team renamed customerId to customer_id in JSON events. Six consumer services started failing at once.",
+       "found": "Errors across teams all pointed at a missing customerId field in new events.",
+       "fixed": "They introduced Avro with a schema registry in BACKWARD mode. A similar change later failed in the producer's CI before it was ever deployed."
+      },
+      "interview": [
+       {
+        "q": "How do you evolve an event schema safely?",
+        "a": "Add optional fields with defaults; never change types or remove fields in one step; use the registry's compatibility checks in CI; for breaking changes, publish a new event version or topic and migrate consumers.",
+        "followUp": "What's the difference between backward and forward compatibility?"
+       },
+       {
+        "q": "Avro, Protobuf or JSON Schema?",
+        "a": "Avro is compact with good Kafka tooling and schema evolution; Protobuf is compact and great for multi-language and gRPC shops; JSON Schema is human-readable but larger and slower.",
+        "followUp": "What would you pick for a polyglot company using gRPC?"
+       }
+      ],
+      "quiz": [
+       {
+        "q": "You add a field 'currency' to an Avro event. Old events lack it. What makes it compatible?",
+        "right": "Giving the field a default value",
+        "wrong": [
+         "Making it required",
+         "Renaming an old field to it",
+         "Changing its type to string later"
+        ],
+        "why": "Readers use the default when old events don't have the field."
+       },
+       {
+        "q": "A producer deploy breaks consumers because of a changed field type. What would have caught it?",
+        "right": "A schema registry compatibility check in CI",
+        "wrong": [
+         "More partitions",
+         "A longer retention period",
+         "Consumer auto-commit"
+        ],
+        "why": "The registry rejects incompatible schema versions before release."
+       }
+      ]
+     }
     }
    ]
   },
@@ -390,7 +1070,8 @@
         "Only the leader",
         "Consumers in a group"
        ],
-       "why": "Only ISR members can become leader cleanly."
+       "why": "Only ISR members can become leader cleanly.",
+       "hint": "It's the set of replicas keeping up with the leader."
       },
       {
        "q": "With RF=3 and min.insync.replicas=2, how many brokers can fail while acks=all writes still succeed?",
@@ -400,10 +1081,94 @@
         "Three",
         "None"
        ],
-       "why": "Two in-sync copies are still required."
+       "why": "Two in-sync copies are still required.",
+       "hint": "Three copies, at least two must confirm."
       }
      ],
-     "lang": "bash"
+     "lang": "bash",
+     "beginner": {
+      "steps": [
+       "Each partition has several copies on different brokers (replication factor, often 3).",
+       "One copy is the leader: it takes writes and reads.",
+       "Followers copy from the leader; those fully caught up are 'in sync' (the ISR).",
+       "With acks=all, a write succeeds once all in-sync replicas have it.",
+       "If the leader's broker dies, an in-sync follower becomes the new leader."
+      ],
+      "terms": [
+       {
+        "term": "Replication factor (RF)",
+        "means": "How many copies each partition has."
+       },
+       {
+        "term": "Leader",
+        "means": "The replica that handles a partition's writes."
+       },
+       {
+        "term": "ISR",
+        "means": "In-sync replicas: followers caught up with the leader."
+       },
+       {
+        "term": "min.insync.replicas",
+        "means": "The fewest in-sync copies allowed for acks=all writes."
+       }
+      ],
+      "mixup": {
+       "myth": "RF=3 means writes always go to three brokers before succeeding.",
+       "truth": "acks=all waits for the current ISR, which can shrink. min.insync.replicas sets the floor; with 2, writes continue with one broker down and stop if only one copy is left."
+      }
+     },
+     "advanced": {
+      "tradeoffs": [
+       "RF=3 with min.insync=2 balances durability and availability; RF=2 can't tolerate a failure without risk.",
+       "Unclean leader election keeps a partition available but can lose data; keep it off for important topics.",
+       "Rack awareness spreads replicas across zones, adding cross-zone traffic cost."
+      ],
+      "numbers": [
+       "Typical production: RF=3, min.insync.replicas=2, acks=all.",
+       "replica.lag.time.max.ms (default 30 s) decides when a follower drops out of the ISR.",
+       "Replication multiplies disk and network: 100 MB/s of writes means ~300 MB/s stored across brokers."
+      ],
+      "story": {
+       "title": "Writes stopped during maintenance",
+       "broke": "An operator restarted two brokers at once on a topic with RF=3 and min.insync.replicas=2. Producers with acks=all got NotEnoughReplicas errors for 10 minutes.",
+       "found": "Broker logs showed the ISR shrinking to one for many partitions.",
+       "fixed": "Maintenance now restarts one broker at a time and waits for UnderReplicatedPartitions to return to zero before the next."
+      },
+      "interview": [
+       {
+        "q": "What happens when a partition leader fails?",
+        "a": "The controller picks a new leader from the ISR, clients refresh metadata and continue. With acks=all and min.insync=2, no acknowledged write is lost. If the ISR is empty, the partition is offline unless unclean election is allowed.",
+        "followUp": "Why is unclean leader election dangerous?"
+       },
+       {
+        "q": "How would you configure replication for payment events?",
+        "a": "RF=3 across three zones (rack awareness), min.insync.replicas=2, acks=all, unclean.leader.election.enable=false, and monitoring of under-replicated and offline partitions.",
+        "followUp": "What does this cost in availability?"
+       }
+      ],
+      "quiz": [
+       {
+        "q": "RF=3, min.insync.replicas=2. Two brokers holding a partition go down. acks=all writes…",
+        "right": "Fail with not-enough-replicas errors",
+        "wrong": [
+         "Succeed on the remaining broker",
+         "Succeed and replicate later",
+         "Go to another partition"
+        ],
+        "why": "Only one copy remains, below the minimum of two."
+       },
+       {
+        "q": "A follower falls 60 s behind the leader. What happens to it?",
+        "right": "It's removed from the ISR until it catches up",
+        "wrong": [
+         "It becomes leader",
+         "It's deleted",
+         "Its data is discarded"
+        ],
+        "why": "Followers lagging beyond the threshold leave the ISR."
+       }
+      ]
+     }
     },
     {
      "id": "kafka-storage",
@@ -432,7 +1197,8 @@
         "Nothing older than a day",
         "Every record forever"
        ],
-       "why": "It turns a topic into current state per key."
+       "why": "It turns a topic into current state per key.",
+       "hint": "It behaves like a table of the newest value per key."
       },
       {
        "q": "How do you delete a key from a compacted topic?",
@@ -442,10 +1208,94 @@
         "Use DELETE FROM",
         "Change the key"
        ],
-       "why": "Compaction later removes it entirely."
+       "why": "Compaction later removes it entirely.",
+       "hint": "You delete a key by sending it with no value."
       }
      ],
-     "lang": "bash"
+     "lang": "bash",
+     "beginner": {
+      "steps": [
+       "Each partition is stored as a series of files called segments.",
+       "New events are appended to the newest (active) segment.",
+       "When a segment is full or old enough, it's closed and a new one starts.",
+       "Retention deletes whole old segments after a time or size limit.",
+       "Compacted topics instead keep at least the latest event for each key, like a table."
+      ],
+      "terms": [
+       {
+        "term": "Segment",
+        "means": "One file of a partition's log."
+       },
+       {
+        "term": "Retention",
+        "means": "How long or how much data is kept."
+       },
+       {
+        "term": "Log compaction",
+        "means": "Keeping only the latest value per key."
+       },
+       {
+        "term": "Tombstone",
+        "means": "An event with a null value, meaning 'delete this key'."
+       }
+      ],
+      "mixup": {
+       "myth": "Compaction means Kafka keeps only one event per key at all times.",
+       "truth": "Compaction runs in the background on closed segments, so several versions of a key can exist for a while. It guarantees the latest one survives, not that older ones vanish instantly."
+      }
+     },
+     "advanced": {
+      "tradeoffs": [
+       "Time retention is simple; compaction keeps state forever but needs keys and tombstones.",
+       "Tiered storage keeps old segments in object storage, making long retention cheap but old reads slower.",
+       "Small segments make retention precise but mean more files and overhead."
+      ],
+      "numbers": [
+       "Default segment size 1 GB (log.segment.bytes); default retention 7 days.",
+       "Tombstones are kept for delete.retention.ms (default 24 h) so consumers can see deletions.",
+       "Kafka relies on the OS page cache: recent data is usually read from memory, not disk."
+      ],
+      "story": {
+       "title": "Disks full on a Friday night",
+       "broke": "A topic was created with retention.ms=-1 (keep forever) by mistake. Over months it grew until the brokers' disks filled, and producers started failing.",
+       "found": "Disk-usage alerts pointed to one topic holding 70% of the cluster's data.",
+       "fixed": "Retention was set to 14 days, the topic's older data was moved to tiered storage, and topic creation now goes through a reviewed template with sane defaults."
+      },
+      "interview": [
+       {
+        "q": "When would you use a compacted topic?",
+        "a": "For changelogs where only the latest state per key matters: user profiles, prices, configuration, Kafka Streams state. New consumers can rebuild the current state without reading all history.",
+        "followUp": "How do you delete a user from a compacted topic for GDPR?"
+       },
+       {
+        "q": "Why is Kafka fast despite writing to disk?",
+        "a": "Sequential appends, batching, zero-copy transfer from the page cache to the network, and reads usually served from memory for recent data.",
+        "followUp": "What happens when a consumer reads very old data?"
+       }
+      ],
+      "quiz": [
+       {
+        "q": "A compacted 'prices' topic should stop holding product 42. What do you send?",
+        "right": "The key 42 with a null value",
+        "wrong": [
+         "Nothing; compaction deletes old keys",
+         "An event with price 0",
+         "A request to delete the partition"
+        ],
+        "why": "A null-value event is a tombstone that removes the key after compaction."
+       },
+       {
+        "q": "A new service must load the current price of every product from a compacted topic. It should…",
+        "right": "Read the topic from the beginning",
+        "wrong": [
+         "Read only new events",
+         "Query each producer",
+         "Wait for compaction to finish"
+        ],
+        "why": "The compacted log holds at least the latest value for every key."
+       }
+      ]
+     }
     },
     {
      "id": "kafka-rebalance",
@@ -474,7 +1324,8 @@
         "Offset commits",
         "Replication"
        ],
-       "why": "The member reclaims its partitions."
+       "why": "The member reclaims its partitions.",
+       "hint": "A restarted pod comes back with the same name."
       },
       {
        "q": "Why does a slow consumer get removed from its group?",
@@ -484,10 +1335,94 @@
         "Its offsets were too old",
         "Brokers remove the slowest consumer each hour"
        ],
-       "why": "The group assumes it's stuck."
+       "why": "The group assumes it's stuck.",
+       "hint": "A consumer must call poll() again within a limit."
       }
      ],
-     "lang": "java"
+     "lang": "java",
+     "beginner": {
+      "steps": [
+       "A consumer group's partitions are shared among its members.",
+       "When a consumer joins, leaves or stops responding, the group reassigns partitions: a rebalance.",
+       "During an old-style rebalance, all consumers stop reading until it finishes.",
+       "Cooperative rebalancing moves only the partitions that must move, so others keep working.",
+       "Static membership lets a restarting consumer rejoin with the same identity, avoiding a rebalance."
+      ],
+      "terms": [
+       {
+        "term": "Rebalance",
+        "means": "Reassigning partitions among a group's consumers."
+       },
+       {
+        "term": "Heartbeat",
+        "means": "A signal that a consumer is alive."
+       },
+       {
+        "term": "max.poll.interval.ms",
+        "means": "Longest time allowed between polls before a consumer is kicked out."
+       },
+       {
+        "term": "Cooperative sticky",
+        "means": "An assignor that moves as few partitions as possible."
+       }
+      ],
+      "mixup": {
+       "myth": "Rebalances happen only when you add or remove consumers.",
+       "truth": "They also happen when a consumer is too slow to poll, crashes, or is restarted during a deploy. Slow processing is a very common cause of endless rebalances."
+      }
+     },
+     "advanced": {
+      "tradeoffs": [
+       "Static membership avoids rebalances on restarts but delays failover until session.timeout.ms passes.",
+       "Processing fewer records per poll reduces time between polls but adds overhead.",
+       "The newer consumer rebalance protocol (KIP-848) moves coordination to the broker and further reduces disruption."
+      ],
+      "numbers": [
+       "Defaults: session.timeout.ms 45 s, heartbeat.interval.ms 3 s, max.poll.interval.ms 5 min.",
+       "max.poll.records defaults to 500; a 1-second process per record means over 8 minutes per poll, too slow.",
+       "Rolling deploys of N consumers can cause N rebalances without static membership."
+      ],
+      "story": {
+       "title": "The group that never settled",
+       "broke": "A consumer took about 2 s per event and fetched 500 events per poll. Each poll took ~16 minutes, beyond the 5-minute limit, so it was kicked out, triggering rebalances over and over. Lag grew all day.",
+       "found": "Logs showed repeating 'leaving group, poll timeout exceeded' messages.",
+       "fixed": "max.poll.records was lowered to 50, slow database calls were batched, and static membership plus the cooperative sticky assignor cut deploy rebalances."
+      },
+      "interview": [
+       {
+        "q": "What causes frequent rebalances and how do you fix them?",
+        "a": "Processing slower than max.poll.interval.ms, missed heartbeats (long GC), crashes and rolling deploys. Fix with smaller poll batches, faster processing or async handoff, tuned timeouts, static membership and cooperative assignment.",
+        "followUp": "How would you process slow records without losing offsets?"
+       },
+       {
+        "q": "What happens to in-flight work during a rebalance?",
+        "a": "Revoked partitions should commit their processed offsets first (in the revoke callback); otherwise the new owner reprocesses from the last commit, causing duplicates.",
+        "followUp": "Where do you commit in the rebalance listener?"
+       }
+      ],
+      "quiz": [
+       {
+        "q": "Every deploy of 10 consumer pods causes 10 rebalances. Simplest improvement?",
+        "right": "Give each pod a static group.instance.id",
+        "wrong": [
+         "Add more partitions",
+         "Use acks=all",
+         "Increase retention"
+        ],
+        "why": "Static members rejoin without triggering a full rebalance."
+       },
+       {
+        "q": "A consumer keeps getting removed from the group even though it's running. Likely cause?",
+        "right": "It takes longer than max.poll.interval.ms between polls",
+        "wrong": [
+         "The topic has too many partitions",
+         "The broker's disk is full",
+         "The producer is idempotent"
+        ],
+        "why": "A slow processing loop looks like a dead consumer."
+       }
+      ]
+     }
     }
    ]
   },
@@ -525,7 +1460,8 @@
         "A list of all events",
         "A consumer group"
        ],
-       "why": "Stream-table duality."
+       "why": "Stream-table duality.",
+       "hint": "It's what you get by keeping only the newest value for each key."
       },
       {
        "q": "Where does Kafka Streams keep state durably?",
@@ -535,10 +1471,94 @@
         "In ZooKeeper",
         "In the producer"
        ],
-       "why": "State can be rebuilt from the changelog."
+       "why": "State can be rebuilt from the changelog.",
+       "hint": "Local stores are backed up to special topics."
       }
      ],
-     "lang": "java"
+     "lang": "java",
+     "beginner": {
+      "steps": [
+       "Kafka Streams is a library in your app that reads topics, processes events and writes results to topics.",
+       "A KStream is a stream of events: every order placed.",
+       "A KTable is the latest value per key: each customer's current profile.",
+       "You can join a stream with a table (enrich each order with the customer) or group and count in time windows (orders per minute).",
+       "State lives in local stores, backed up to Kafka changelog topics so it survives crashes."
+      ],
+      "terms": [
+       {
+        "term": "KStream",
+        "means": "An unbounded sequence of events."
+       },
+       {
+        "term": "KTable",
+        "means": "A table of the latest value per key, built from a changelog."
+       },
+       {
+        "term": "Window",
+        "means": "A time bucket for aggregations, like 'last 5 minutes'."
+       },
+       {
+        "term": "State store",
+        "means": "Local storage (RocksDB) for aggregations and joins."
+       }
+      ],
+      "mixup": {
+       "myth": "Kafka Streams needs its own cluster, like Spark or Flink.",
+       "truth": "It's a library inside your application. You scale it by running more instances; Kafka handles partition assignment and state recovery."
+      }
+     },
+     "advanced": {
+      "tradeoffs": [
+       "Library-based processing is simple to deploy but tied to Kafka and the JVM; Flink is more powerful for complex, multi-source jobs.",
+       "Large state means long restores after failures; standby replicas speed this up at extra cost.",
+       "Windows need a grace period for late events, which delays final results."
+      ],
+      "numbers": [
+       "State restore speed is bounded by reading changelog topics; standby replicas avoid full restores.",
+       "Repartitioning (changing the key) writes an internal topic, doubling traffic for that step.",
+       "processing.guarantee=exactly_once_v2 provides exactly-once within Kafka."
+      ],
+      "story": {
+       "title": "A 40-minute restart",
+       "broke": "A Streams app with 200 GB of state took 40 minutes to restore after each deploy, and results stopped updating meanwhile.",
+       "found": "Metrics showed restore consumers reading changelog topics from the start.",
+       "fixed": "They enabled standby replicas (num.standby.replicas=1) and persistent volumes for state, so restarts reuse local state and failover is near-instant."
+      },
+      "interview": [
+       {
+        "q": "How would you compute 'orders per restaurant per 5 minutes' with Kafka Streams?",
+        "a": "Key the orders stream by restaurant id, groupByKey, windowedBy 5-minute tumbling windows with a grace period, count or aggregate into a windowed KTable, and write results to an output topic.",
+        "followUp": "How do you handle late events?"
+       },
+       {
+        "q": "KStream-KTable join vs KStream-KStream join?",
+        "a": "Stream-table joins enrich each event with the latest table value (no window needed). Stream-stream joins match events from two streams within a time window, like an order and its payment within 10 minutes.",
+        "followUp": "Why must both sides be co-partitioned?"
+       }
+      ],
+      "quiz": [
+       {
+        "q": "You need each order enriched with the customer's current tier. Which join?",
+        "right": "KStream-KTable join on customer id",
+        "wrong": [
+         "KStream-KStream join without a window",
+         "A database query per order",
+         "Two separate consumers"
+        ],
+        "why": "The table holds the latest tier per customer for lookups."
+       },
+       {
+        "q": "After a crash, where does a Streams instance get its aggregation state back from?",
+        "right": "Its changelog topics",
+        "wrong": [
+         "The producer's memory",
+         "A nightly backup",
+         "ZooKeeper"
+        ],
+        "why": "Changelog topics record every state change and are replayed on restore."
+       }
+      ]
+     }
     },
     {
      "id": "kafka-connect",
@@ -567,7 +1587,8 @@
         "Through triggers only",
         "By parsing application logs"
        ],
-       "why": "It sees every committed change in order."
+       "why": "It sees every committed change in order.",
+       "hint": "It reads something the database already writes for crash recovery."
       },
       {
        "q": "Why stream an outbox table rather than internal tables?",
@@ -577,10 +1598,94 @@
         "Debezium can't read other tables",
         "Outbox tables are smaller"
        ],
-       "why": "Internal refactors shouldn't break consumers."
+       "why": "Internal refactors shouldn't break consumers.",
+       "hint": "Internal tables change shape whenever the owning team refactors."
       }
      ],
-     "lang": "json"
+     "lang": "json",
+     "beginner": {
+      "steps": [
+       "Kafka Connect moves data between Kafka and other systems without custom code.",
+       "Source connectors bring data in (from a database, files, APIs).",
+       "Sink connectors write data out (to Elasticsearch, S3, a warehouse).",
+       "Debezium reads a database's transaction log and turns every insert, update and delete into an event.",
+       "Connect runs as a cluster of workers, tracking progress so it can resume after failures."
+      ],
+      "terms": [
+       {
+        "term": "Kafka Connect",
+        "means": "A framework for moving data in and out of Kafka."
+       },
+       {
+        "term": "Source / sink connector",
+        "means": "Brings data in / sends data out."
+       },
+       {
+        "term": "CDC",
+        "means": "Change Data Capture: streaming row changes from a database."
+       },
+       {
+        "term": "Debezium",
+        "means": "Popular open-source CDC connectors."
+       }
+      ],
+      "mixup": {
+       "myth": "CDC polls the database with SELECT queries every few seconds.",
+       "truth": "Log-based CDC reads the database's transaction log (WAL, binlog), capturing every change in order, including deletes, without extra load from queries."
+      }
+     },
+     "advanced": {
+      "tradeoffs": [
+       "Connect saves writing integration code, but connectors are another system to operate and monitor.",
+       "Streaming raw tables exposes internal schemas; the outbox pattern publishes deliberate events instead.",
+       "CDC needs care with the database's log retention; a stopped connector can make the log grow."
+      ],
+      "numbers": [
+       "CDC latency is typically well under a second.",
+       "A stopped Postgres CDC connector keeps its replication slot, so WAL files pile up until disk fills; alert on slot lag.",
+       "Single Message Transforms (SMTs) handle light changes like renaming fields or routing."
+      ],
+      "story": {
+       "title": "The replication slot that filled the disk",
+       "broke": "A Debezium connector was paused during an incident and forgotten. Its Postgres replication slot held back WAL cleanup; three days later the database disk filled and it stopped accepting writes.",
+       "found": "Disk alerts showed pg_wal growing steadily with an inactive slot.",
+       "fixed": "They added alerts on replication slot lag and connector status, and runbooks to drop stale slots."
+      },
+      "interview": [
+       {
+        "q": "How would you sync a Postgres table to Elasticsearch in near real time?",
+        "a": "Debezium Postgres source connector to Kafka (possibly via an outbox), transforms to the search document shape, and an Elasticsearch sink connector with idempotent upserts by id.",
+        "followUp": "How would you rebuild the index from scratch?"
+       },
+       {
+        "q": "What are the risks of CDC on internal tables?",
+        "a": "Consumers couple to another team's schema, get noisy or partial changes, and break on refactors. Prefer publishing an outbox table or a curated topic as the contract.",
+        "followUp": "How does the outbox pattern change that?"
+       }
+      ],
+      "quiz": [
+       {
+        "q": "You need every insert, update and delete from MySQL in Kafka, in order, with low load. Use…",
+        "right": "Log-based CDC with Debezium",
+        "wrong": [
+         "A cron job running SELECT *",
+         "Triggers that call an HTTP API",
+         "Nightly CSV exports"
+        ],
+        "why": "Reading the binlog captures all changes without querying tables."
+       },
+       {
+        "q": "A CDC connector has been stopped for days and the Postgres disk is filling. Why?",
+        "right": "Its replication slot prevents old WAL from being removed",
+        "wrong": [
+         "Kafka is full",
+         "The connector deleted data",
+         "Autovacuum stopped"
+        ],
+        "why": "The slot keeps WAL until the connector reads it."
+       }
+      ]
+     }
     },
     {
      "id": "kafka-outbox",
@@ -609,7 +1714,8 @@
         "Schema evolution",
         "Partition rebalancing"
        ],
-       "why": "One local transaction covers both."
+       "why": "One local transaction covers both.",
+       "hint": "Two separate writes can half-succeed."
       },
       {
        "q": "Why must consumers of outbox events be idempotent?",
@@ -619,10 +1725,94 @@
         "Outbox rows are encrypted",
         "They aren't required to be"
        ],
-       "why": "Deduplicate by event id."
+       "why": "Deduplicate by event id.",
+       "hint": "The relay might publish, crash, and publish again."
       }
      ],
-     "lang": "java"
+     "lang": "java",
+     "beginner": {
+      "steps": [
+       "An order service must save the order and publish 'OrderPlaced'.",
+       "Doing both separately can fail halfway: saved but not published, or published but not saved.",
+       "Instead, in one database transaction, insert the order and insert the event into an outbox table.",
+       "A relay (polling or CDC with Debezium) reads the outbox and publishes events to Kafka.",
+       "The relay may publish an event twice, so consumers deduplicate by event id."
+      ],
+      "terms": [
+       {
+        "term": "Dual write",
+        "means": "Writing to two systems separately, which can partly fail."
+       },
+       {
+        "term": "Outbox table",
+        "means": "A table of events saved in the same transaction as the data."
+       },
+       {
+        "term": "Relay",
+        "means": "The process that moves outbox rows to Kafka."
+       },
+       {
+        "term": "Idempotent consumer",
+        "means": "Handles a repeated event without side effects."
+       }
+      ],
+      "mixup": {
+       "myth": "Just publish to Kafka right after the database commit.",
+       "truth": "If the app crashes between the commit and the publish, the event is lost forever, and other services never learn about the order. The outbox makes the event part of the same commit."
+      }
+     },
+     "advanced": {
+      "tradeoffs": [
+       "The outbox guarantees consistency between data and events at the cost of a table, a relay and slight delay.",
+       "Polling relays are simple but add query load and latency; CDC relays are faster but need Debezium.",
+       "Outbox rows must be cleaned up after publishing, or the table grows forever."
+      ],
+      "numbers": [
+       "Polling every 100–500 ms gives sub-second delivery for most apps.",
+       "Debezium's outbox event router routes each row to a topic based on an aggregate type column.",
+       "Keep outbox rows for a short time (hours to days) for debugging, then delete."
+      ],
+      "story": {
+       "title": "Orders the warehouse never heard about",
+       "broke": "An order service committed to Postgres, then published to Kafka. During a network blip, publishes failed after commits. About 0.3% of orders were never shipped.",
+       "found": "A weekly reconciliation found paid orders with no warehouse record.",
+       "fixed": "They implemented the outbox pattern with Debezium. Events became part of the order transaction, and the reconciliation gap went to zero."
+      },
+      "interview": [
+       {
+        "q": "Explain the transactional outbox pattern.",
+        "a": "Save the business change and an event row in the same local transaction; a separate relay publishes outbox rows to the broker (polling or CDC) and marks or deletes them; delivery is at-least-once, so consumers are idempotent.",
+        "followUp": "How do you keep event order per aggregate?"
+       },
+       {
+        "q": "Outbox vs CDC on the business tables?",
+        "a": "CDC on business tables exposes the internal schema and every column change; the outbox publishes designed events (a contract) while still using CDC mechanics for reliability.",
+        "followUp": "When would raw table CDC be acceptable?"
+       }
+      ],
+      "quiz": [
+       {
+        "q": "An app commits an order, then crashes before sending the Kafka event. Which pattern prevents the lost event?",
+        "right": "Transactional outbox",
+        "wrong": [
+         "acks=all",
+         "More partitions",
+         "A longer retention period"
+        ],
+        "why": "Writing the event in the same transaction means it can't be lost separately."
+       },
+       {
+        "q": "The outbox relay crashed after publishing but before marking rows as sent. What happens next?",
+        "right": "Those events are published again, so consumers must deduplicate",
+        "wrong": [
+         "They're lost",
+         "Kafka rejects them automatically",
+         "The database rolls back the orders"
+        ],
+        "why": "The relay is at-least-once; duplicates are expected."
+       }
+      ]
+     }
     }
    ]
   },
@@ -660,7 +1850,8 @@
         "The key size",
         "ZooKeeper"
        ],
-       "why": "Partitions cap consumer parallelism."
+       "why": "Partitions cap consumer parallelism.",
+       "hint": "Think about one slow consumer per partition."
       },
       {
        "q": "Disk estimate for 10 MB/s, 1 day retention, RF 3?",
@@ -670,10 +1861,94 @@
         "About 30 MB",
         "About 26 TB"
        ],
-       "why": "10 MB/s × 86,400 s × 3 ≈ 2.6 TB."
+       "why": "10 MB/s × 86,400 s × 3 ≈ 2.6 TB.",
+       "hint": "10 MB/s × 86,400 s × 3."
       }
      ],
-     "lang": "text"
+     "lang": "text",
+     "beginner": {
+      "steps": [
+       "Start from throughput: how many MB per second will be written at peak?",
+       "Partitions: peak rate ÷ what one consumer can process, with headroom.",
+       "Storage: write rate × retention × replication factor, plus ~20–30% headroom.",
+       "Brokers: enough for disk, network (writes × RF plus reads) and partition count.",
+       "Test with real message sizes, then plan for growth."
+      ],
+      "terms": [
+       {
+        "term": "Throughput",
+        "means": "Data per second flowing through Kafka."
+       },
+       {
+        "term": "Headroom",
+        "means": "Spare capacity for spikes and growth."
+       },
+       {
+        "term": "Fan-out reads",
+        "means": "Several consumer groups reading the same data."
+       },
+       {
+        "term": "Tiered storage",
+        "means": "Moving old segments to cheap object storage."
+       }
+      ],
+      "mixup": {
+       "myth": "More partitions are always better for performance.",
+       "truth": "Partitions beyond what consumers need add overhead: more files, more replication work, slower leader elections. Size partitions for consumer parallelism with some headroom."
+      }
+     },
+     "advanced": {
+      "tradeoffs": [
+       "Over-provisioning partitions eases future scaling but costs resources now.",
+       "Longer retention helps replay and debugging but multiplies storage; tiered storage makes it cheaper.",
+       "Bigger brokers mean fewer machines but longer recovery when one fails."
+      ],
+      "numbers": [
+       "Storage = MB/s × seconds of retention × RF; 10 MB/s × 1 day × 3 ≈ 2.6 TB.",
+       "Network out = writes × (RF − 1) for replication + writes × number of consumer groups.",
+       "Keep disks below ~70% full so a broker failure doesn't overflow the others."
+      ],
+      "story": {
+       "title": "Consumers stuck at 8 partitions",
+       "broke": "A team created a topic with 8 partitions for a launch. Traffic grew 10×; consumers couldn't keep up, and adding partitions would break per-key order.",
+       "found": "Lag grew steadily while consumer CPU was maxed on all 8 instances.",
+       "fixed": "They created a new topic with 64 partitions, dual-wrote during a migration window and cut consumers over, then added capacity planning to the topic template."
+      },
+      "interview": [
+       {
+        "q": "Size a Kafka cluster for 50 MB/s of writes, 3-day retention, RF 3, 4 consumer groups.",
+        "a": "Storage: 50 × 259,200 s × 3 ≈ 39 TB, plus headroom ≈ 50 TB. Network in 50 MB/s; replication out 100 MB/s; consumer reads 200 MB/s. That suggests ~6–9 brokers depending on disk and NIC, with partitions sized to consumer speed.",
+        "followUp": "What changes if you add tiered storage?"
+       },
+       {
+        "q": "How do you decide partition count?",
+        "a": "Target throughput ÷ per-consumer throughput, times a growth factor, and at least the max consumers you'll run; consider key skew, and avoid huge counts without need.",
+        "followUp": "How do you measure per-consumer throughput?"
+       }
+      ],
+      "quiz": [
+       {
+        "q": "Each consumer processes 2 MB/s. Peak is 30 MB/s and you want 2× headroom. Partitions?",
+        "right": "About 30",
+        "wrong": [
+         "About 8",
+         "About 300",
+         "Exactly 2"
+        ],
+        "why": "30 ÷ 2 = 15 consumers at peak; doubled for headroom ≈ 30 partitions."
+       },
+       {
+        "q": "20 MB/s of writes, 7-day retention, RF 3. Roughly how much disk?",
+        "right": "About 36 TB",
+        "wrong": [
+         "About 1.7 TB",
+         "About 360 TB",
+         "About 12 TB"
+        ],
+        "why": "20 MB/s × 604,800 s × 3 ≈ 36 TB before headroom."
+       }
+      ]
+     }
     },
     {
      "id": "kafka-monitoring",
@@ -702,7 +1977,8 @@
         "Topics are full",
         "Everything is healthy"
        ],
-       "why": "A further failure could lose availability or data."
+       "why": "A further failure could lose availability or data.",
+       "hint": "Fewer in-sync copies than configured."
       },
       {
        "q": "One partition has much more lag than the others. Common causes?",
@@ -712,10 +1988,94 @@
         "Compression",
         "Low retention"
        ],
-       "why": "Lag concentrated in one partition points to skew."
+       "why": "Lag concentrated in one partition points to skew.",
+       "hint": "Look at the one partition, not the whole topic."
       }
      ],
-     "lang": "text"
+     "lang": "text",
+     "beginner": {
+      "steps": [
+       "Watch consumer lag: how far each group is behind, per partition.",
+       "Watch under-replicated partitions: copies that aren't keeping up.",
+       "Watch request latency and errors on brokers and clients.",
+       "Watch disk usage and network per broker.",
+       "Alert on trends users feel: lag growing, produce errors, offline partitions."
+      ],
+      "terms": [
+       {
+        "term": "Consumer lag",
+        "means": "Events written but not yet processed by a group."
+       },
+       {
+        "term": "Under-replicated partitions",
+        "means": "Partitions with fewer in-sync copies than configured."
+       },
+       {
+        "term": "Offline partitions",
+        "means": "Partitions with no leader: unavailable."
+       },
+       {
+        "term": "Burrow / exporters",
+        "means": "Tools that collect Kafka metrics for dashboards."
+       }
+      ],
+      "mixup": {
+       "myth": "If brokers are up, Kafka is healthy.",
+       "truth": "Brokers can be up while a consumer group falls hours behind or partitions are under-replicated. Lag and replication health matter as much as uptime."
+      }
+     },
+     "advanced": {
+      "tradeoffs": [
+       "Alerting on absolute lag is simple but noisy for bursty topics; lag in time (seconds behind) is clearer.",
+       "Per-partition metrics find hot keys but increase metric volume.",
+       "Client-side metrics (produce retries, consumer poll time) explain issues broker metrics can't."
+      ],
+      "numbers": [
+       "Healthy clusters have UnderReplicatedPartitions = 0 and OfflinePartitionsCount = 0.",
+       "Alert when lag in seconds exceeds what the business can tolerate, e.g. 60 s for order processing.",
+       "Keep broker disk usage under ~70–75%."
+      ],
+      "story": {
+       "title": "A silent backlog",
+       "broke": "An order-notification consumer crashed in a loop for 6 hours. Brokers were green, so nobody noticed until customers complained about missing emails.",
+       "found": "Lag graphs, which weren't alerted on, showed the group millions of events behind.",
+       "fixed": "They added alerts on lag in seconds per group, on consumer error rates, and on 'no commits in 10 minutes'."
+      },
+      "interview": [
+       {
+        "q": "What Kafka metrics would you alert on?",
+        "a": "Offline partitions (page), under-replicated partitions for more than a few minutes, consumer lag in seconds per critical group, produce error rates, broker disk above threshold, and controller/KRaft quorum health.",
+        "followUp": "Which of these should wake someone at night?"
+       },
+       {
+        "q": "Lag is growing on one partition only. How do you investigate?",
+        "a": "Check key distribution (a hot key), the consumer instance owning it (stuck, slow, GC), poison messages (repeated errors), and whether that partition's leader broker is struggling.",
+        "followUp": "How would you fix a hot key?"
+       }
+      ],
+      "quiz": [
+       {
+        "q": "UnderReplicatedPartitions has been 40 for an hour. What does it tell you?",
+        "right": "Some followers can't keep up, so those partitions have reduced redundancy",
+        "wrong": [
+         "Consumers are slow",
+         "Producers use compression",
+         "Retention is too short"
+        ],
+        "why": "Fewer in-sync copies means a broker failure could make data unavailable or lost."
+       },
+       {
+        "q": "Brokers are healthy but customers report delayed order emails. What to check first?",
+        "right": "The email consumer group's lag",
+        "wrong": [
+         "Broker CPU",
+         "The number of topics",
+         "The producer batch size"
+        ],
+        "why": "A healthy cluster can still have a consumer far behind."
+       }
+      ]
+     }
     },
     {
      "id": "kafka-security",
@@ -744,7 +2104,8 @@
         "Retention",
         "Partition count"
        ],
-       "why": "Authorisation per topic, group and cluster."
+       "why": "Authorisation per topic, group and cluster.",
+       "hint": "It's about who may do what, to which resource."
       },
       {
        "q": "Why use prefixed ACLs?",
@@ -754,10 +2115,94 @@
         "They encrypt topics",
         "They replace TLS"
        ],
-       "why": "No need to list every topic."
+       "why": "No need to list every topic.",
+       "hint": "Think of a team owning everything under 'payments.'."
       }
      ],
-     "lang": "bash"
+     "lang": "bash",
+     "beginner": {
+      "steps": [
+       "Encrypt traffic with TLS so nobody on the network can read events.",
+       "Authenticate clients with SASL (SCRAM, OAuth) or mTLS certificates.",
+       "Authorise with ACLs: which user may read or write which topics.",
+       "Give each service its own identity with only the permissions it needs.",
+       "Protect sensitive fields inside events too (encrypt or avoid personal data)."
+      ],
+      "terms": [
+       {
+        "term": "TLS",
+        "means": "Encryption in transit."
+       },
+       {
+        "term": "SASL",
+        "means": "A framework for authenticating clients (SCRAM, OAUTHBEARER)."
+       },
+       {
+        "term": "ACL",
+        "means": "A rule allowing a principal an operation on a resource."
+       },
+       {
+        "term": "Principal",
+        "means": "The identity a client authenticates as."
+       }
+      ],
+      "mixup": {
+       "myth": "Kafka is inside our network, so it doesn't need authentication.",
+       "truth": "Without authentication and ACLs, any compromised service can read every topic (including payments and personal data) or write fake events. Treat Kafka like a database."
+      }
+     },
+     "advanced": {
+      "tradeoffs": [
+       "mTLS gives strong identity without passwords but needs certificate management.",
+       "Fine-grained ACLs per topic are secure but tedious; prefixed ACLs per team namespace scale better.",
+       "End-to-end field encryption protects data from broker admins but limits what stream processors can do."
+      ],
+      "numbers": [
+       "TLS adds some CPU cost on brokers and clients; modern CPUs make it small.",
+       "Use topic naming like team.domain.event so prefixed ACLs map to team ownership.",
+       "Rotate SCRAM credentials and certificates regularly."
+      ],
+      "story": {
+       "title": "Anyone could read card events",
+       "broke": "A security review found a cluster with PLAINTEXT listeners and no ACLs. Any pod in the cluster could read a topic containing card-token events.",
+       "found": "A simple kafka-console-consumer from a test pod read the topic.",
+       "fixed": "They enabled TLS and SASL/SCRAM, created per-service principals with prefixed ACLs, removed raw card tokens from events, and audited access."
+      },
+      "interview": [
+       {
+        "q": "How do you secure a Kafka cluster used by many teams?",
+        "a": "TLS everywhere, SASL or mTLS authentication, per-service principals, ACLs by team prefix, a deny-by-default policy, quotas to stop noisy neighbours, audit logs, and no sensitive data in events unless encrypted.",
+        "followUp": "How would you onboard a new team?"
+       },
+       {
+        "q": "How do you keep personal data out of trouble in Kafka?",
+        "a": "Minimise it in events, tokenise or encrypt sensitive fields, set retention to what's needed, use compacted topics with tombstones for deletable state, and restrict access with ACLs.",
+        "followUp": "How would you handle a GDPR deletion request?"
+       }
+      ],
+      "quiz": [
+       {
+        "q": "The payments team needs access to all topics named payments.*. Best ACL approach?",
+        "right": "A prefixed ACL on 'payments.' for their principal",
+        "wrong": [
+         "A wildcard ACL on all topics",
+         "No ACLs inside the network",
+         "A separate cluster per topic"
+        ],
+        "why": "Prefixed ACLs grant a namespace without listing each topic."
+       },
+       {
+        "q": "Which protects events from being read on the network?",
+        "right": "TLS encryption",
+        "wrong": [
+         "ACLs",
+         "Compression",
+         "Log compaction"
+        ],
+        "why": "ACLs control access; TLS encrypts data in transit."
+       }
+      ]
+     }
     },
     {
      "id": "kafka-vs",
@@ -786,7 +2231,8 @@
         "RabbitMQ classic queues",
         "SMTP"
        ],
-       "why": "Events are retained independent of consumption."
+       "why": "Events are retained independent of consumption.",
+       "hint": "Which one keeps history that new consumers can read?"
       },
       {
        "q": "Which suits a background job queue with per-message delays and priorities?",
@@ -796,10 +2242,94 @@
         "A KTable",
         "Schema Registry"
        ],
-       "why": "Queues offer per-message features."
+       "why": "Queues offer per-message features.",
+       "hint": "Think of per-message delays and priorities for jobs."
       }
      ],
-     "lang": "text"
+     "lang": "text",
+     "beginner": {
+      "steps": [
+       "Kafka: a replayable log for high-volume event streams read by many consumers.",
+       "RabbitMQ: a message broker with flexible routing, priorities and per-message acknowledgements.",
+       "SQS: a fully managed AWS queue; simple, scales automatically, no servers to run.",
+       "Pulsar: a log like Kafka with separate storage (BookKeeper) and built-in multi-tenancy.",
+       "Pick by the job: event streaming and replay → Kafka; task queues → SQS or RabbitMQ."
+      ],
+      "terms": [
+       {
+        "term": "Log-based broker",
+        "means": "Keeps messages after reading; consumers track offsets."
+       },
+       {
+        "term": "Queue-based broker",
+        "means": "Deletes messages once acknowledged."
+       },
+       {
+        "term": "Routing",
+        "means": "Sending messages to queues by rules (exchanges in RabbitMQ)."
+       },
+       {
+        "term": "Managed service",
+        "means": "The cloud runs it for you."
+       }
+      ],
+      "mixup": {
+       "myth": "Kafka is always the best choice because it's the most scalable.",
+       "truth": "For simple background jobs, Kafka is heavy: no per-message delays, no priorities, and cluster operations to run. SQS or RabbitMQ are often simpler and cheaper for task queues."
+      }
+     },
+     "advanced": {
+      "tradeoffs": [
+       "Kafka: massive throughput and replay, but operational weight and coarse per-partition ordering.",
+       "RabbitMQ: rich routing and per-message features, lower throughput and no long replay.",
+       "SQS: zero operations and pay-per-use, but limited ordering (FIFO limits) and no replay to new consumers."
+      ],
+      "numbers": [
+       "Kafka clusters routinely handle hundreds of MB/s; RabbitMQ typically tens of thousands of messages/s per node.",
+       "SQS message retention: up to 14 days; visibility timeout up to 12 hours.",
+       "Managed Kafka (MSK, Confluent Cloud) removes much of the operations cost."
+      ],
+      "story": {
+       "title": "Kafka for a job queue",
+       "broke": "A team used Kafka for image-resizing jobs. Slow jobs blocked whole partitions, they couldn't delay retries per message, and scaling workers beyond the partition count didn't help.",
+       "found": "Lag piled up behind a few large images in the same partitions.",
+       "fixed": "They moved jobs to SQS with a DLQ and visibility timeouts, and kept Kafka for the event stream of uploads."
+      },
+      "interview": [
+       {
+        "q": "When would you choose SQS over Kafka?",
+        "a": "For work queues: independent tasks, per-message retries and delays, scaling workers freely, no need for replay or many consumer groups, and minimal operations on AWS.",
+        "followUp": "What would you lose by moving an event stream to SQS?"
+       },
+       {
+        "q": "Kafka or RabbitMQ for an e-commerce platform?",
+        "a": "Often both: Kafka for domain events consumed by many services and analytics (with replay), and RabbitMQ or SQS for task-style work like sending emails with retries and delays.",
+        "followUp": "What would you standardise on if you could only run one?"
+       }
+      ],
+      "quiz": [
+       {
+        "q": "A team needs delayed retries per message and priorities for background jobs. Best fit?",
+        "right": "RabbitMQ or SQS",
+        "wrong": [
+         "Kafka",
+         "A compacted Kafka topic",
+         "Redis Pub/Sub"
+        ],
+        "why": "Queue brokers support per-message delays and acknowledgements natively."
+       },
+       {
+        "q": "Analytics, search and notifications all need the same order events, and a future service must replay a week. Best fit?",
+        "right": "Kafka",
+        "wrong": [
+         "SQS",
+         "RabbitMQ with one queue",
+         "Redis Pub/Sub"
+        ],
+        "why": "Kafka's retained log serves many consumer groups and replay."
+       }
+      ]
+     }
     }
    ]
   }

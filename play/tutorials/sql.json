@@ -1,6 +1,6 @@
 {
  "format": 1,
- "version": 1,
+ "version": 2,
  "chapters": [
   {
    "id": "sql-queries",
@@ -36,7 +36,8 @@
         "Only for bigint",
         "Only with ON DELETE CASCADE"
        ],
-       "why": "Add the index yourself if you join or delete through it."
+       "why": "Add the index yourself if you join or delete through it.",
+       "hint": "Which side already has an index because it's a primary key?"
       },
       {
        "q": "What does a foreign key guarantee?",
@@ -46,10 +47,94 @@
         "Unique values",
         "Sorted rows"
        ],
-       "why": "Referential integrity, enforced on insert, update and delete."
+       "why": "Referential integrity, enforced on insert, update and delete.",
+       "hint": "It's about the row on the other end of the reference."
       }
      ],
-     "lang": "sql"
+     "lang": "sql",
+     "beginner": {
+      "steps": [
+       "A table is like a spreadsheet: columns (name, email) and rows (one per customer).",
+       "Each row needs a unique id: the primary key, e.g. customers.id.",
+       "An order belongs to a customer, so orders has a column customer_id.",
+       "A foreign key on customer_id makes the database refuse orders for customers that don't exist.",
+       "Add an index on orders.customer_id yourself, so 'orders of customer 42' is fast."
+      ],
+      "terms": [
+       {
+        "term": "Row / column",
+        "means": "One record / one field of every record."
+       },
+       {
+        "term": "Primary key",
+        "means": "The column that uniquely identifies each row."
+       },
+       {
+        "term": "Foreign key",
+        "means": "A column pointing at another table's primary key."
+       },
+       {
+        "term": "Index",
+        "means": "A lookup structure that finds rows without reading the whole table."
+       }
+      ],
+      "mixup": {
+       "myth": "A foreign key automatically makes lookups on that column fast.",
+       "truth": "PostgreSQL indexes the primary key side, not the foreign key column. Without your own index on orders.customer_id, joins and deletes of customers scan the whole orders table."
+      }
+     },
+     "advanced": {
+      "tradeoffs": [
+       "Foreign keys protect integrity but add a check on every insert and make bulk loads slower.",
+       "Natural keys (email) are meaningful but can change; surrogate keys (id) are stable but meaningless.",
+       "Cascading deletes are convenient but can remove far more than intended."
+      ],
+      "numbers": [
+       "A primary-key lookup on a well-cached table takes well under a millisecond.",
+       "Deleting a parent row without an index on the child's foreign key scans the whole child table.",
+       "bigint ids (8 bytes) avoid running out: int tops out at about 2.1 billion."
+      ],
+      "story": {
+       "title": "The delete that took 20 minutes",
+       "broke": "Deleting one old customer took 20 minutes and locked the orders table.",
+       "found": "EXPLAIN showed a sequential scan of 80M orders for the foreign key check.",
+       "fixed": "An index on orders(customer_id) made the same delete take milliseconds."
+      },
+      "interview": [
+       {
+        "q": "When would you not use a foreign key?",
+        "a": "Across service or database boundaries (they can't span them), on very high-volume append-only tables where the check is too costly and integrity is ensured elsewhere, or during bulk loads (add them afterwards).",
+        "followUp": "How do you keep integrity across services then?"
+       },
+       {
+        "q": "int or bigint for ids?",
+        "a": "bigint: int overflows at ~2.1 billion, and migrating a busy table's key later is painful. The extra 4 bytes per row is usually worth it.",
+        "followUp": "What about UUIDs as primary keys?"
+       }
+      ],
+      "quiz": [
+       {
+        "q": "Deleting customers is slow because of the check on orders. Fix?",
+        "right": "Create an index on orders(customer_id)",
+        "wrong": [
+         "Drop the foreign key permanently",
+         "Increase work_mem",
+         "Add an index on customers(id)"
+        ],
+        "why": "The foreign key check needs to find child rows quickly."
+       },
+       {
+        "q": "An orders table will get about 5 million rows a day. Which id type?",
+        "right": "bigint",
+        "wrong": [
+         "int",
+         "smallint",
+         "varchar(10)"
+        ],
+        "why": "At that rate, int runs out in about a year."
+       }
+      ]
+     }
     },
     {
      "id": "sql-select",
@@ -78,7 +163,8 @@
         "PostgreSQL forbids aliases",
         "Aliases must be quoted"
        ],
-       "why": "Logical order: FROM, WHERE, GROUP BY, HAVING, SELECT, ORDER BY."
+       "why": "Logical order: FROM, WHERE, GROUP BY, HAVING, SELECT, ORDER BY.",
+       "hint": "Which clause runs first: filtering or naming output columns?"
       },
       {
        "q": "Rows come back in which order without ORDER BY?",
@@ -88,10 +174,93 @@
         "Primary key order",
         "Alphabetical"
        ],
-       "why": "Any order you see is an accident of the plan."
+       "why": "Any order you see is an accident of the plan.",
+       "hint": "Tables are sets, not lists."
       }
      ],
-     "lang": "sql"
+     "lang": "sql",
+     "beginner": {
+      "steps": [
+       "SELECT picks columns: SELECT name, email FROM customers.",
+       "WHERE filters rows: WHERE city = 'Pune'.",
+       "ORDER BY sorts: ORDER BY created_at DESC.",
+       "LIMIT keeps only the first few: LIMIT 20.",
+       "The database runs them as FROM → WHERE → SELECT → ORDER BY → LIMIT, not in the order you write them."
+      ],
+      "terms": [
+       {
+        "term": "Query",
+        "means": "A request for data."
+       },
+       {
+        "term": "Filter",
+        "means": "A condition that keeps only matching rows."
+       },
+       {
+        "term": "Alias",
+        "means": "A temporary name: total * 1.18 AS with_tax."
+       },
+       {
+        "term": "Logical order",
+        "means": "The order clauses are evaluated in."
+       }
+      ],
+      "mixup": {
+       "myth": "Without ORDER BY, rows come back in the order they were inserted.",
+       "truth": "SQL makes no promise about order without ORDER BY. It can change with new data, updates, parallel plans or vacuum. Always sort when order matters."
+      }
+     },
+     "advanced": {
+      "tradeoffs": [
+       "SELECT * is quick to write but fetches unneeded data and breaks when columns change.",
+       "Functions on columns in WHERE (lower(email) = ...) skip plain indexes; use an expression index or store normalised values.",
+       "LIMIT without ORDER BY returns arbitrary rows."
+      ],
+      "numbers": [
+       "Returning 20 rows vs 20,000 changes both database time and network time dramatically.",
+       "A filter on an indexed column can turn a full scan of millions of rows into a few page reads."
+      ],
+      "story": {
+       "title": "Random results on page 1",
+       "broke": "An admin list showed a different 'first 20 orders' on each refresh, confusing support staff.",
+       "found": "The query had LIMIT 20 but no ORDER BY; the planner started using a parallel scan.",
+       "fixed": "They added ORDER BY created_at DESC, id DESC and an index on those columns."
+      },
+      "interview": [
+       {
+        "q": "Why is WHERE lower(email) = ? slow, and how do you fix it?",
+        "a": "The function hides the column from a plain index, forcing a scan. Create an expression index on lower(email) or store emails normalised (or use citext).",
+        "followUp": "How would you make emails unique case-insensitively?"
+       },
+       {
+        "q": "What's wrong with SELECT * in production code?",
+        "a": "It fetches columns you don't need (including large ones), prevents index-only scans, and changes behaviour silently when columns are added.",
+        "followUp": "When is SELECT * acceptable?"
+       }
+      ],
+      "quiz": [
+       {
+        "q": "A query filters WHERE date(created_at) = '2027-01-02' and ignores the index on created_at. Better filter?",
+        "right": "created_at >= '2027-01-02' AND created_at < '2027-01-03'",
+        "wrong": [
+         "Cast the index to date",
+         "Add LIMIT 1000",
+         "Use ORDER BY created_at"
+        ],
+        "why": "A range on the raw column can use the index."
+       },
+       {
+        "q": "You need the 10 newest orders. What's required for a correct answer?",
+        "right": "ORDER BY created_at DESC with LIMIT 10",
+        "wrong": [
+         "LIMIT 10 alone",
+         "WHERE id < 10",
+         "SELECT DISTINCT"
+        ],
+        "why": "Without ORDER BY, 'first 10' is undefined."
+       }
+      ]
+     }
     },
     {
      "id": "sql-joins",
@@ -120,7 +289,8 @@
         "A full join",
         "A left join"
        ],
-       "why": "Rows without orders have NULL status, which fails the WHERE."
+       "why": "Rows without orders have NULL status, which fails the WHERE.",
+       "hint": "What value does o.status have for a customer with no orders?"
       },
       {
        "q": "Which join algorithm builds an in-memory table of one side?",
@@ -130,10 +300,93 @@
         "Merge join",
         "Cross join"
        ],
-       "why": "It hashes the smaller input, then probes it."
+       "why": "It hashes the smaller input, then probes it.",
+       "hint": "One algorithm builds a lookup table in memory first."
       }
      ],
-     "lang": "sql"
+     "lang": "sql",
+     "beginner": {
+      "steps": [
+       "Orders and customers are in separate tables.",
+       "INNER JOIN returns only orders that have a matching customer.",
+       "LEFT JOIN returns every customer, with order columns empty (NULL) if they have none.",
+       "The ON clause says how rows match: ON o.customer_id = c.id.",
+       "Put conditions about the optional side in ON, not WHERE, or the left join turns into an inner join."
+      ],
+      "terms": [
+       {
+        "term": "Inner join",
+        "means": "Only rows with a match on both sides."
+       },
+       {
+        "term": "Left join",
+        "means": "All rows from the left, matched or not."
+       },
+       {
+        "term": "ON clause",
+        "means": "The rule for matching rows."
+       },
+       {
+        "term": "Join algorithm",
+        "means": "How the database matches: nested loop, hash join or merge join."
+       }
+      ],
+      "mixup": {
+       "myth": "A LEFT JOIN always keeps all left rows.",
+       "truth": "A WHERE condition on the right table (o.status = 'PAID') removes rows where the right side is NULL, quietly turning it into an inner join."
+      }
+     },
+     "advanced": {
+      "tradeoffs": [
+       "Nested loops are great for few rows with an index; hash joins for large unsorted sets; merge joins for sorted inputs.",
+       "Denormalising to avoid joins speeds reads but duplicates data that must be kept in sync.",
+       "Joining many large tables can explode row counts if keys aren't unique (fan-out)."
+      ],
+      "numbers": [
+       "A hash join on millions of rows needs memory (work_mem); too little spills to disk.",
+       "Joining on non-unique keys multiplies rows: 1,000 × 1,000 matches = 1,000,000 rows."
+      ],
+      "story": {
+       "title": "Revenue doubled overnight (on the report)",
+       "broke": "A revenue report joined orders to payments and summed order totals. After partial refunds created extra payment rows, revenue appeared doubled.",
+       "found": "Each order matched two payment rows, so its total was counted twice.",
+       "fixed": "They aggregated payments per order first (in a subquery) and then joined, one row per order."
+      },
+      "interview": [
+       {
+        "q": "How do you find customers with no orders?",
+        "a": "LEFT JOIN orders and keep rows where the order id IS NULL, or NOT EXISTS (SELECT 1 FROM orders WHERE customer_id = c.id). NOT EXISTS is clear and handles NULLs safely.",
+        "followUp": "Why is NOT IN risky here?"
+       },
+       {
+        "q": "Why can a join make sums wrong?",
+        "a": "If the join key isn't unique on one side, each row is repeated for every match, inflating sums and counts. Aggregate before joining or join on unique keys.",
+        "followUp": "How would you detect this in a query?"
+       }
+      ],
+      "quiz": [
+       {
+        "q": "You want all customers, with their PAID orders if any. Where does status = 'PAID' go?",
+        "right": "In the ON clause of the LEFT JOIN",
+        "wrong": [
+         "In the WHERE clause",
+         "In ORDER BY",
+         "In a HAVING clause"
+        ],
+        "why": "Filtering the optional side in ON keeps customers without paid orders."
+       },
+       {
+        "q": "After joining orders to order_lines, SUM(orders.total) is too high. Why?",
+        "right": "Each order repeats once per line, so its total is counted many times",
+        "wrong": [
+         "Totals are stored as floats",
+         "The index is missing",
+         "The join is a LEFT JOIN"
+        ],
+        "why": "One-to-many joins multiply the 'one' side's rows."
+       }
+      ]
+     }
     },
     {
      "id": "sql-aggregates",
@@ -162,7 +415,8 @@
         "ORDER BY",
         "LIMIT"
        ],
-       "why": "Aggregates exist only after grouping."
+       "why": "Aggregates exist only after grouping.",
+       "hint": "The condition is on a total per group, not on single rows."
       },
       {
        "q": "count(email) on a column with NULLs counts…",
@@ -172,10 +426,93 @@
         "Only NULLs",
         "Distinct values"
        ],
-       "why": "count(*) counts rows; count(col) skips NULLs."
+       "why": "count(*) counts rows; count(col) skips NULLs.",
+       "hint": "NULL means 'unknown', and counting a column skips unknowns."
       }
      ],
-     "lang": "sql"
+     "lang": "sql",
+     "beginner": {
+      "steps": [
+       "count(*), sum(), avg(), min(), max() turn many rows into one number.",
+       "GROUP BY customer_id gives one result per customer.",
+       "WHERE filters rows before grouping: WHERE status = 'PAID'.",
+       "HAVING filters groups after: HAVING sum(total) > 1000.",
+       "Every selected column must be grouped or aggregated."
+      ],
+      "terms": [
+       {
+        "term": "Aggregate",
+        "means": "A function over many rows, like sum."
+       },
+       {
+        "term": "GROUP BY",
+        "means": "Split rows into groups, one result each."
+       },
+       {
+        "term": "HAVING",
+        "means": "A filter on groups."
+       },
+       {
+        "term": "count(*) vs count(col)",
+        "means": "All rows vs rows where col isn't NULL."
+       }
+      ],
+      "mixup": {
+       "myth": "HAVING and WHERE are interchangeable.",
+       "truth": "WHERE runs before grouping and can't see sums; HAVING runs after and filters on aggregates. Putting row filters in WHERE is also faster because fewer rows get grouped."
+      }
+     },
+     "advanced": {
+      "tradeoffs": [
+       "Aggregating huge tables on demand is slow; pre-aggregated or materialized summaries are fast but stale.",
+       "count(DISTINCT x) is expensive at scale; approximate counts (HyperLogLog extensions) are much cheaper.",
+       "Grouping by many columns gives detail but large result sets."
+      ],
+      "numbers": [
+       "count(*) on a big PostgreSQL table reads the table (or an index); it isn't instant.",
+       "A daily summary table turns a 100M-row scan into a 365-row read for a year."
+      ],
+      "story": {
+       "title": "The dashboard that timed out",
+       "broke": "A sales dashboard ran SUM over 400M order rows on every page load and started timing out as data grew.",
+       "found": "Query logs showed the same 40-second aggregate repeated hundreds of times an hour.",
+       "fixed": "They added a daily_sales table updated by a job each night (and the last day computed live), cutting load time to 200 ms."
+      },
+      "interview": [
+       {
+        "q": "How would you find customers who spent over ₹10,000 last month?",
+        "a": "Filter the month and PAID status in WHERE, GROUP BY customer_id, HAVING sum(total) > 10000. Add an index on (status, created_at) or partition by month for speed.",
+        "followUp": "How would you include their names?"
+       },
+       {
+        "q": "How do you count rows quickly in a huge table?",
+        "a": "Use an estimate (pg_class.reltuples) when exact isn't needed, keep a counter table updated by the app or triggers, or count from a summary. Exact count(*) must scan.",
+        "followUp": "When do you need an exact count?"
+       }
+      ],
+      "quiz": [
+       {
+        "q": "You want only product categories with more than 100 products. Which clause?",
+        "right": "HAVING count(*) > 100",
+        "wrong": [
+         "WHERE count(*) > 100",
+         "ORDER BY count(*) > 100",
+         "LIMIT 100"
+        ],
+        "why": "Conditions on aggregates go in HAVING."
+       },
+       {
+        "q": "count(*) returns 1,000 and count(phone) returns 700. What does it mean?",
+        "right": "300 rows have a NULL phone",
+        "wrong": [
+         "300 phones are duplicates",
+         "The index is broken",
+         "count(phone) is wrong"
+        ],
+        "why": "count(column) skips NULLs."
+       }
+      ]
+     }
     },
     {
      "id": "sql-modify",
@@ -204,7 +541,8 @@
         "A trigger",
         "A serial column"
        ],
-       "why": "The database detects the conflict through that index."
+       "why": "The database detects the conflict through that index.",
+       "hint": "The database needs to know what counts as a conflict."
       },
       {
        "q": "Why is UPDATE ... SET n = n - 1 WHERE n > 0 safe under concurrency?",
@@ -214,10 +552,93 @@
         "It's read-only",
         "PostgreSQL retries it"
        ],
-       "why": "Concurrent updates to the same row are serialised by the row lock."
+       "why": "Concurrent updates to the same row are serialised by the row lock.",
+       "hint": "The check and the change are one statement on one row."
       }
      ],
-     "lang": "sql"
+     "lang": "sql",
+     "beginner": {
+      "steps": [
+       "INSERT adds rows: INSERT INTO products (name, price) VALUES ('Pen', 20).",
+       "UPDATE changes rows: UPDATE products SET price = 25 WHERE id = 7.",
+       "DELETE removes rows: DELETE FROM products WHERE id = 7.",
+       "Always include WHERE, and test it with a SELECT first.",
+       "Upsert: INSERT ... ON CONFLICT (sku) DO UPDATE inserts or updates in one safe step."
+      ],
+      "terms": [
+       {
+        "term": "Upsert",
+        "means": "Insert, or update if the row already exists."
+       },
+       {
+        "term": "ON CONFLICT",
+        "means": "PostgreSQL's upsert syntax, based on a unique index."
+       },
+       {
+        "term": "RETURNING",
+        "means": "Get back the changed rows from INSERT/UPDATE/DELETE."
+       },
+       {
+        "term": "Conditional update",
+        "means": "UPDATE ... WHERE a condition still holds."
+       }
+      ],
+      "mixup": {
+       "myth": "To avoid duplicates, SELECT first and INSERT if nothing was found.",
+       "truth": "Two requests can both SELECT 'not found' and both INSERT. A unique constraint with ON CONFLICT makes it safe in one atomic statement."
+      }
+     },
+     "advanced": {
+      "tradeoffs": [
+       "Large UPDATEs and DELETEs lock many rows and create lots of dead tuples; batch them.",
+       "Soft deletes (deleted_at) keep history but every query must filter them.",
+       "Upserts are convenient but can hide logic errors if the conflict target is wrong."
+      ],
+      "numbers": [
+       "Deleting millions of rows at once can hold locks for minutes and bloat the table; batches of ~1,000–10,000 are gentler.",
+       "RETURNING saves a second round trip to read what you changed."
+      ],
+      "story": {
+       "title": "The missing WHERE",
+       "broke": "A support script meant to reset one user's password ran UPDATE users SET password_hash = ... without a WHERE. Every user was locked out.",
+       "found": "All logins failed within seconds of the script running.",
+       "fixed": "They restored from point-in-time recovery, and now run manual changes inside a transaction, checking the affected row count before COMMIT."
+      },
+      "interview": [
+       {
+        "q": "How do you decrement stock safely with many concurrent buyers?",
+        "a": "UPDATE products SET stock = stock - 1 WHERE id = ? AND stock > 0 RETURNING stock; if no row is returned, it's sold out. The condition and change are atomic on the row.",
+        "followUp": "How would you reserve 3 items across two products atomically?"
+       },
+       {
+        "q": "How do you delete 50 million old rows without hurting production?",
+        "a": "Delete in small batches by key range with pauses, during quiet hours, monitoring replication lag and vacuum; or better, partition by time and drop old partitions.",
+        "followUp": "Why is dropping a partition so much cheaper?"
+       }
+      ],
+      "quiz": [
+       {
+        "q": "Two requests create the same SKU at the same time. What guarantees one row?",
+        "right": "A unique constraint on sku with INSERT ... ON CONFLICT",
+        "wrong": [
+         "SELECT before INSERT",
+         "A transaction with READ COMMITTED",
+         "An index on name"
+        ],
+        "why": "Only the database constraint can see both inserts."
+       },
+       {
+        "q": "An UPDATE should have changed 1 row but reports 48,000. Best safety habit?",
+        "right": "Run it in a transaction and check the row count before COMMIT",
+        "wrong": [
+         "Add LIMIT to UPDATE",
+         "Disable autocommit forever",
+         "Use DELETE instead"
+        ],
+        "why": "A transaction lets you roll back an unexpected result."
+       }
+      ]
+     }
     }
    ]
   },
@@ -255,7 +676,8 @@
         "Joins are slow",
         "Prices are secret"
        ],
-       "why": "Historical facts are not redundancy."
+       "why": "Historical facts are not redundancy.",
+       "hint": "Is the price on the order the same fact as the product's current price?"
       },
       {
        "q": "How do you model orders containing many products?",
@@ -265,10 +687,93 @@
         "One column per product",
         "A product_id array without constraints"
        ],
-       "why": "The join table holds the relationship and its attributes."
+       "why": "The join table holds the relationship and its attributes.",
+       "hint": "Many orders, many products: which table links them?"
       }
      ],
-     "lang": "sql"
+     "lang": "sql",
+     "beginner": {
+      "steps": [
+       "Store each fact in one place: a customer's email lives only in customers.",
+       "Orders point to the customer by id instead of copying their name and email.",
+       "Orders with many products need a join table: order_lines(order_id, product_id, qty).",
+       "Some copies are intentional: order_lines.unit_price records the price paid, which must not change later.",
+       "Denormalise on purpose for speed (like a cached total), knowing you must keep it correct."
+      ],
+      "terms": [
+       {
+        "term": "Normalisation",
+        "means": "Organising tables so each fact is stored once."
+       },
+       {
+        "term": "Duplication",
+        "means": "The same fact stored in several places."
+       },
+       {
+        "term": "Join table",
+        "means": "A table linking two others in a many-to-many relation."
+       },
+       {
+        "term": "Denormalisation",
+        "means": "Copying data on purpose to speed up reads."
+       }
+      ],
+      "mixup": {
+       "myth": "Normalising means never repeating any value.",
+       "truth": "It means not repeating facts that can change together. A price at purchase time is a different fact from today's price, so storing it on the order line is correct."
+      }
+     },
+     "advanced": {
+      "tradeoffs": [
+       "Normalised schemas keep data consistent but need joins; denormalised ones read fast but risk inconsistency.",
+       "Analytics stores are often denormalised (star schemas) because reads dominate.",
+       "JSON columns can hold truly variable attributes, but core facts belong in columns."
+      ],
+      "numbers": [
+       "A well-indexed join of a few tables usually costs milliseconds.",
+       "Every extra copy of a fact is another place it can go wrong."
+      ],
+      "story": {
+       "title": "Changing a product's price changed old invoices",
+       "broke": "Invoices computed line totals from the current products.price. After a price rise, customers' old invoices showed amounts they never paid.",
+       "found": "An accountant noticed reprinted invoices didn't match bank records.",
+       "fixed": "order_lines got unit_price (and tax) stored at purchase time; invoices read from the order, never the live catalogue."
+      },
+      "interview": [
+       {
+        "q": "How would you model products with very different attributes (shoes vs laptops)?",
+        "a": "Common columns in products (name, price, category), variable attributes in a jsonb column or an attribute table, and specific tables only for heavily queried attributes.",
+        "followUp": "What would you index?"
+       },
+       {
+        "q": "When would you denormalise?",
+        "a": "When a read path is hot and joins or aggregates are too slow: cached counts, a customer name on orders for search, a read model. Keep a clear owner of truth and a way to rebuild copies.",
+        "followUp": "How do you keep a denormalised count correct?"
+       }
+      ],
+      "quiz": [
+       {
+        "q": "Students take many courses, and courses have many students. Model?",
+        "right": "A join table enrolments(student_id, course_id)",
+        "wrong": [
+         "A course_ids array column on students",
+         "One row per student with 20 course columns",
+         "A course_name column on students"
+        ],
+        "why": "Many-to-many needs a linking table."
+       },
+       {
+        "q": "A customer's address is stored in users, orders and invoices, and they disagree. Root cause?",
+        "right": "The same changeable fact is duplicated without a single owner",
+        "wrong": [
+         "Missing indexes",
+         "Wrong isolation level",
+         "Too few columns"
+        ],
+        "why": "Duplicated facts drift apart unless one place is the truth."
+       }
+      ]
+     }
     },
     {
      "id": "sql-constraints",
@@ -297,7 +802,8 @@
         "A SELECT before INSERT",
         "Nothing can"
        ],
-       "why": "Only the database sees both transactions."
+       "why": "Only the database sees both transactions.",
+       "hint": "Only the database sees both inserts."
       },
       {
        "q": "How do you allow only one ACTIVE subscription per user?",
@@ -307,10 +813,93 @@
         "A trigger that sleeps",
         "A foreign key"
        ],
-       "why": "Uniqueness applies only to rows matching the predicate."
+       "why": "Uniqueness applies only to rows matching the predicate.",
+       "hint": "The rule applies only to rows with a certain status."
       }
      ],
-     "lang": "sql"
+     "lang": "sql",
+     "beginner": {
+      "steps": [
+       "NOT NULL: this column must always have a value.",
+       "UNIQUE: no two rows may share this value (like email).",
+       "CHECK: a rule per row, e.g. CHECK (quantity > 0).",
+       "FOREIGN KEY: the referenced row must exist.",
+       "The database enforces these for every writer, even scripts and bugs your app code doesn't catch."
+      ],
+      "terms": [
+       {
+        "term": "Constraint",
+        "means": "A rule the database enforces on data."
+       },
+       {
+        "term": "Unique constraint",
+        "means": "No duplicate values."
+       },
+       {
+        "term": "CHECK constraint",
+        "means": "A condition every row must meet."
+       },
+       {
+        "term": "Partial index",
+        "means": "An index (or unique rule) on only some rows."
+       }
+      ],
+      "mixup": {
+       "myth": "Validation in the application is enough.",
+       "truth": "App checks can race (two requests both pass) and other writers skip them. Constraints are the last line of defence that always holds."
+      }
+     },
+     "advanced": {
+      "tradeoffs": [
+       "Constraints guarantee integrity but surface as errors the app must handle nicely.",
+       "Adding a constraint to a big table validates every row; NOT VALID then VALIDATE avoids a long lock.",
+       "Too many CHECKs duplicate business logic in two places; keep them for invariants that must never break."
+      ],
+      "numbers": [
+       "Unique constraints are backed by an index, which also speeds lookups.",
+       "ALTER TABLE ... ADD CONSTRAINT ... NOT VALID is quick; VALIDATE CONSTRAINT runs later with a weaker lock."
+      ],
+      "story": {
+       "title": "Two accounts, one email",
+       "broke": "Sign-up checked 'is this email taken?' in code. A double-tap on the submit button created two accounts, and password resets went to the wrong one.",
+       "found": "Support found duplicate users created within the same second.",
+       "fixed": "A unique index on lower(email) was added (after merging duplicates), and the app maps the violation to 'email already registered'."
+      },
+      "interview": [
+       {
+        "q": "How do you allow only one active subscription per user?",
+        "a": "A partial unique index: CREATE UNIQUE INDEX ON subscriptions(user_id) WHERE status = 'ACTIVE'. Cancelled ones don't count.",
+        "followUp": "How would you switch plans without violating it mid-transaction?"
+       },
+       {
+        "q": "How do you add a NOT NULL or CHECK constraint to a huge table safely?",
+        "a": "Backfill values first; add a CHECK constraint NOT VALID; VALIDATE it separately (weaker lock); for NOT NULL in recent PostgreSQL, a validated CHECK lets SET NOT NULL skip the scan.",
+        "followUp": "What lock does VALIDATE take?"
+       }
+      ],
+      "quiz": [
+       {
+        "q": "Quantities below zero keep appearing from a batch job. Simplest guard?",
+        "right": "CHECK (quantity >= 0)",
+        "wrong": [
+         "A comment on the column",
+         "An index on quantity",
+         "A trigger that logs changes"
+        ],
+        "why": "A CHECK rejects invalid rows from any writer."
+       },
+       {
+        "q": "Each user may have many cancelled subscriptions but one active. What enforces it?",
+        "right": "A partial unique index on user_id where status is ACTIVE",
+        "wrong": [
+         "A unique index on user_id",
+         "A foreign key",
+         "A CHECK on status"
+        ],
+        "why": "The uniqueness applies only to active rows."
+       }
+      ]
+     }
     },
     {
      "id": "sql-types",
@@ -339,7 +928,8 @@
         "date",
         "text"
        ],
-       "why": "It represents an unambiguous instant."
+       "why": "It represents an unambiguous instant.",
+       "hint": "A moment in time that users see in different zones."
       },
       {
        "q": "Why not use double precision for prices?",
@@ -349,10 +939,94 @@
         "It can't be indexed",
         "It's deprecated"
        ],
-       "why": "Use numeric or integer minor units."
+       "why": "Use numeric or integer minor units.",
+       "hint": "Try adding 0.1 and 0.2 in binary floating point."
       }
      ],
-     "lang": "sql"
+     "lang": "sql",
+     "beginner": {
+      "steps": [
+       "Pick the type that matches the meaning, not just 'text for everything'.",
+       "Money: numeric(12,2) or integer paise, never float.",
+       "Time: timestamptz for moments (payments, logins), date for calendar days (birthdays).",
+       "Ids: bigint or uuid. Yes/no: boolean. Variable attributes: jsonb.",
+       "Use text with a CHECK or a lookup table for fixed sets of values like status."
+      ],
+      "terms": [
+       {
+        "term": "numeric",
+        "means": "Exact decimal numbers."
+       },
+       {
+        "term": "timestamptz",
+        "means": "A moment in time, stored in UTC and shown in your time zone."
+       },
+       {
+        "term": "Floating point",
+        "means": "Approximate numbers; 0.1 + 0.2 isn't exactly 0.3."
+       },
+       {
+        "term": "Enum",
+        "means": "A type with a fixed list of allowed values."
+       }
+      ],
+      "mixup": {
+       "myth": "timestamp and timestamptz are the same; one just shows the zone.",
+       "truth": "timestamp (without time zone) stores a wall-clock time with no zone, so 10:00 in Mumbai and 10:00 in London look identical. timestamptz stores the actual moment."
+      }
+     },
+     "advanced": {
+      "tradeoffs": [
+       "numeric is exact but slower than integers; integer minor units are fast and exact but need formatting.",
+       "Enums are compact and validated but awkward to change; a text column with CHECK or a lookup table is easier to evolve.",
+       "text vs varchar(n): in PostgreSQL they perform the same; use a CHECK if you need a length limit."
+      ],
+      "numbers": [
+       "bigint 8 bytes, int 4, uuid 16, timestamptz 8.",
+       "0.1 + 0.2 in double precision = 0.30000000000000004.",
+       "Choosing smaller types matters at billions of rows: each byte per row is GBs."
+      ],
+      "story": {
+       "title": "The rupee that went missing",
+       "broke": "Prices stored as double precision summed to ₹99.99999999 on some invoices, and payment reconciliation failed by a paisa.",
+       "found": "The finance team found rounding differences across thousands of orders.",
+       "fixed": "Money columns moved to numeric(12,2) (and integer paise in the payment service), with rounding rules applied once at the line level."
+      },
+      "interview": [
+       {
+        "q": "How should you store money?",
+        "a": "An exact type: integer minor units (paise, cents) or numeric with fixed scale, always with a currency code. Never float. Decide rounding rules explicitly (per line, half-even).",
+        "followUp": "How do you handle currencies with 3 decimal places?"
+       },
+       {
+        "q": "How would you store a user's birthday vs a payment time?",
+        "a": "Birthday: date, because it's a calendar day with no time zone. Payment time: timestamptz, because it's an instant. Display in the user's zone in the app.",
+        "followUp": "What about 'store opens at 9:00 every day'?"
+       }
+      ],
+      "quiz": [
+       {
+        "q": "Which type for 'the flight departs at 14:30 local time on 5 March at the airport'?",
+        "right": "timestamptz plus the airport's time zone name",
+        "wrong": [
+         "double precision",
+         "text",
+         "date"
+        ],
+        "why": "Store the instant, and keep the zone to show it locally."
+       },
+       {
+        "q": "Summing prices gives ₹10.000000001. Cause?",
+        "right": "Prices are stored as floating point",
+        "wrong": [
+         "Missing index",
+         "Wrong collation",
+         "Too many rows"
+        ],
+        "why": "Floats can't represent most decimal amounts exactly."
+       }
+      ]
+     }
     }
    ]
   },
@@ -390,7 +1064,8 @@
         "It can't use indexes",
         "It's not standard SQL"
        ],
-       "why": "x NOT IN (1, NULL) is unknown, never true."
+       "why": "x NOT IN (1, NULL) is unknown, never true.",
+       "hint": "Compare anything with NULL and you get 'unknown'."
       },
       {
        "q": "What does WITH RECURSIVE allow?",
@@ -400,10 +1075,93 @@
         "Faster aggregates",
         "Parallel queries"
        ],
-       "why": "An anchor query plus a recursive step."
+       "why": "An anchor query plus a recursive step.",
+       "hint": "Think of an org chart or folders inside folders."
       }
      ],
-     "lang": "sql"
+     "lang": "sql",
+     "beginner": {
+      "steps": [
+       "A subquery is a query inside another: WHERE id IN (SELECT customer_id FROM orders).",
+       "A CTE names a step: WITH big_orders AS (SELECT ...) SELECT ... FROM big_orders.",
+       "CTEs make long queries readable, one named step at a time.",
+       "Use NOT EXISTS instead of NOT IN when the subquery might contain NULL.",
+       "WITH RECURSIVE walks trees: an employee's whole management chain, or a category tree."
+      ],
+      "terms": [
+       {
+        "term": "Subquery",
+        "means": "A query nested inside another."
+       },
+       {
+        "term": "CTE",
+        "means": "Common Table Expression: a named step with WITH."
+       },
+       {
+        "term": "Recursive CTE",
+        "means": "A CTE that refers to itself to walk a hierarchy."
+       },
+       {
+        "term": "EXISTS",
+        "means": "True if a subquery returns any row."
+       }
+      ],
+      "mixup": {
+       "myth": "NOT IN and NOT EXISTS are interchangeable.",
+       "truth": "If the subquery returns a single NULL, x NOT IN (...) is never true, so the query returns nothing. NOT EXISTS isn't affected by NULLs."
+      }
+     },
+     "advanced": {
+      "tradeoffs": [
+       "CTEs improve readability; since PostgreSQL 12 they're usually inlined and optimised like subqueries.",
+       "MATERIALIZED forces a CTE to be computed once (good for expensive reuse, bad when it prevents index use).",
+       "Recursive queries need a termination condition and cycle protection."
+      ],
+      "numbers": [
+       "A recursive CTE on a tree with an index on parent_id walks thousands of nodes in milliseconds.",
+       "Add a depth limit (WHERE depth < 20) or CYCLE clause to stop infinite loops on bad data."
+      ],
+      "story": {
+       "title": "The report that returned zero customers",
+       "broke": "A 'customers who never ordered' report suddenly returned no rows.",
+       "found": "A new order row had a NULL customer_id (a guest checkout), so NOT IN saw a NULL.",
+       "fixed": "The query switched to NOT EXISTS, and guest orders got their own column."
+      },
+      "interview": [
+       {
+        "q": "How would you get a category and all its sub-categories?",
+        "a": "WITH RECURSIVE tree AS (SELECT id FROM categories WHERE id = ? UNION ALL SELECT c.id FROM categories c JOIN tree t ON c.parent_id = t.id) SELECT ... FROM tree; with an index on parent_id and a depth or cycle guard.",
+        "followUp": "What's an alternative model that avoids recursion?"
+       },
+       {
+        "q": "When would you use a CTE vs a subquery?",
+        "a": "For readability of multi-step logic, reusing a step several times, or recursion. Performance is usually the same in modern PostgreSQL; check EXPLAIN when in doubt.",
+        "followUp": "When would you add MATERIALIZED?"
+       }
+      ],
+      "quiz": [
+       {
+        "q": "'Customers without orders' via NOT IN returns nothing. Most likely cause?",
+        "right": "The orders subquery contains a NULL customer id",
+        "wrong": [
+         "Missing index",
+         "Too many customers",
+         "Wrong sort order"
+        ],
+        "why": "One NULL makes NOT IN unknown for every row."
+       },
+       {
+        "q": "You need every employee under a manager, at any depth. Use…",
+        "right": "WITH RECURSIVE",
+        "wrong": [
+         "GROUP BY",
+         "A window function",
+         "LIMIT with OFFSET"
+        ],
+        "why": "Recursive CTEs walk hierarchies level by level."
+       }
+      ]
+     }
     },
     {
      "id": "sql-window",
@@ -432,7 +1190,8 @@
         "It's faster always",
         "It only works on numbers"
        ],
-       "why": "GROUP BY collapses rows; windows don't."
+       "why": "GROUP BY collapses rows; windows don't.",
+       "hint": "Think about the number of rows before and after."
       },
       {
        "q": "How do you keep only the newest row per customer with row_number()?",
@@ -442,10 +1201,93 @@
         "HAVING row_number() = 1",
         "LIMIT 1 per group"
        ],
-       "why": "Window functions run after WHERE."
+       "why": "Window functions run after WHERE.",
+       "hint": "Where are window values available to filter on?"
       }
      ],
-     "lang": "sql"
+     "lang": "sql",
+     "beginner": {
+      "steps": [
+       "GROUP BY collapses rows. A window function keeps every row and adds a calculated column.",
+       "sum(total) OVER (PARTITION BY customer_id) shows each order with its customer's total next to it.",
+       "row_number() OVER (PARTITION BY customer_id ORDER BY created_at DESC) numbers each customer's orders, newest first.",
+       "Keep rows where that number is 1 to get each customer's latest order.",
+       "ORDER BY inside OVER also gives running totals and moving averages."
+      ],
+      "terms": [
+       {
+        "term": "Window function",
+        "means": "A calculation across related rows that keeps every row."
+       },
+       {
+        "term": "PARTITION BY",
+        "means": "Which rows belong to the same window."
+       },
+       {
+        "term": "row_number / rank",
+        "means": "Position in the window; rank gives ties the same number."
+       },
+       {
+        "term": "Frame",
+        "means": "Which rows around the current one are included, e.g. the last 7."
+       }
+      ],
+      "mixup": {
+       "myth": "Window functions can be filtered directly in WHERE.",
+       "truth": "Window functions are computed after WHERE, so WHERE rn = 1 fails. Compute them in a subquery or CTE, then filter outside."
+      }
+     },
+     "advanced": {
+      "tradeoffs": [
+       "Window functions replace self-joins and correlated subqueries with one pass, usually faster and clearer.",
+       "Large partitions must be sorted; an index matching PARTITION BY and ORDER BY helps.",
+       "For 'latest per group', DISTINCT ON (PostgreSQL) is often simpler and fast."
+      ],
+      "numbers": [
+       "A window over 10M rows sorts them unless an index provides the order.",
+       "lag()/lead() compare a row with the previous/next in one pass."
+      ],
+      "story": {
+       "title": "A leaderboard with missing ties",
+       "broke": "A contest used row_number() to rank players; two players with the same score got ranks 3 and 4, and the one shown as 4th missed a prize.",
+       "found": "Support found identical scores with different ranks.",
+       "fixed": "They switched to rank() (ties share a rank) and published the tie rule in advance."
+      },
+      "interview": [
+       {
+        "q": "How do you get the latest order per customer?",
+        "a": "row_number() over (partition by customer_id order by created_at desc) in a subquery and keep rn = 1; or DISTINCT ON (customer_id) ... ORDER BY customer_id, created_at DESC; with an index on (customer_id, created_at desc).",
+        "followUp": "Which would you pick for 10 million customers?"
+       },
+       {
+        "q": "How would you compute a 7-day moving average of daily sales?",
+        "a": "avg(total) OVER (ORDER BY day ROWS BETWEEN 6 PRECEDING AND CURRENT ROW) over a daily aggregate.",
+        "followUp": "What happens if some days have no sales?"
+       }
+      ],
+      "quiz": [
+       {
+        "q": "You need each sale and its percentage of that day's total. Best tool?",
+        "right": "total / sum(total) OVER (PARTITION BY day)",
+        "wrong": [
+         "GROUP BY day",
+         "A self-join per row",
+         "HAVING sum(total)"
+        ],
+        "why": "The window keeps each row while adding the day's sum."
+       },
+       {
+        "q": "Two players tie for 3rd. Which function gives both rank 3?",
+        "right": "rank()",
+        "wrong": [
+         "row_number()",
+         "count()",
+         "lag()"
+        ],
+        "why": "rank() gives equal values the same position."
+       }
+      ]
+     }
     },
     {
      "id": "sql-nulls",
@@ -474,7 +1316,8 @@
         "FALSE",
         "An error"
        ],
-       "why": "Use IS NULL or IS NOT DISTINCT FROM."
+       "why": "Use IS NULL or IS NOT DISTINCT FROM.",
+       "hint": "Can a comparison with a missing value be true or false?"
       },
       {
        "q": "avg() over the values 10 and NULL is…",
@@ -484,10 +1327,93 @@
         "NULL",
         "An error"
        ],
-       "why": "Aggregates skip NULLs."
+       "why": "Aggregates skip NULLs.",
+       "hint": "Averages ignore missing values."
       }
      ],
-     "lang": "sql"
+     "lang": "sql",
+     "beginner": {
+      "steps": [
+       "NULL means 'unknown' or 'missing', not zero or empty.",
+       "Any comparison with NULL gives UNKNOWN, not true or false.",
+       "So use IS NULL and IS NOT NULL, never = NULL.",
+       "Aggregates like sum and avg skip NULLs.",
+       "coalesce(discount, 0) replaces NULL with a default when you need one."
+      ],
+      "terms": [
+       {
+        "term": "NULL",
+        "means": "No known value."
+       },
+       {
+        "term": "Three-valued logic",
+        "means": "Conditions can be true, false or unknown."
+       },
+       {
+        "term": "IS NULL",
+        "means": "The correct test for a missing value."
+       },
+       {
+        "term": "coalesce",
+        "means": "Returns the first non-NULL argument."
+       }
+      ],
+      "mixup": {
+       "myth": "WHERE discount = NULL finds rows with no discount.",
+       "truth": "That comparison is UNKNOWN for every row, so nothing is returned. Use WHERE discount IS NULL."
+      }
+     },
+     "advanced": {
+      "tradeoffs": [
+       "NULL is honest about missing data but complicates every query; NOT NULL with defaults is simpler where a default makes sense.",
+       "Unique constraints allow many NULLs by default (PostgreSQL 15 adds NULLS NOT DISTINCT).",
+       "Sorting puts NULLs last ascending in PostgreSQL; say NULLS FIRST/LAST explicitly."
+      ],
+      "numbers": [
+       "count(*) counts rows; count(col) skips NULLs.",
+       "NULL + 10 = NULL; use coalesce to treat missing as 0."
+      ],
+      "story": {
+       "title": "Revenue 'dropped' 30%",
+       "broke": "A revenue query computed total - discount. Orders without a discount had NULL, so their totals became NULL and were skipped by sum().",
+       "found": "The drop appeared right after a release that stopped defaulting discount to 0.",
+       "fixed": "The column got DEFAULT 0 and NOT NULL, and the query used coalesce(discount, 0) for old rows."
+      },
+      "interview": [
+       {
+        "q": "How do you treat NULL in comparisons safely?",
+        "a": "Use IS [NOT] NULL, IS DISTINCT FROM for null-safe equality, coalesce for defaults, and NOT EXISTS instead of NOT IN.",
+        "followUp": "What does IS DISTINCT FROM return for NULL vs NULL?"
+       },
+       {
+        "q": "Should a column allow NULL?",
+        "a": "Only if 'unknown' or 'not applicable' is a real state. Otherwise NOT NULL with a sensible default keeps queries simple and correct.",
+        "followUp": "Give an example where NULL is meaningful."
+       }
+      ],
+      "quiz": [
+       {
+        "q": "WHERE middle_name <> 'Kumar' doesn't return people with no middle name. Why?",
+        "right": "NULL <> 'Kumar' is unknown, so those rows are filtered out",
+        "wrong": [
+         "The index is missing",
+         "Strings are case-sensitive",
+         "<> doesn't work on text"
+        ],
+        "why": "Comparisons with NULL are never true."
+       },
+       {
+        "q": "price - discount returns NULL for some rows. Fix?",
+        "right": "price - coalesce(discount, 0)",
+        "wrong": [
+         "price - discount = 0",
+         "ISNULL(price)",
+         "ORDER BY discount"
+        ],
+        "why": "coalesce supplies 0 when discount is missing."
+       }
+      ]
+     }
     },
     {
      "id": "sql-views",
@@ -516,7 +1442,8 @@
         "Only the first 1000 rows",
         "Only indexes"
        ],
-       "why": "It's expanded into each query that uses it."
+       "why": "It's expanded into each query that uses it.",
+       "hint": "Does a view keep a copy of the rows?"
       },
       {
        "q": "What does REFRESH ... CONCURRENTLY need?",
@@ -526,10 +1453,93 @@
         "Superuser rights",
         "A trigger"
        ],
-       "why": "It diffs old and new rows by that key."
+       "why": "It diffs old and new rows by that key.",
+       "hint": "To swap in changes while readers continue, the database must match rows."
       }
      ],
-     "lang": "sql"
+     "lang": "sql",
+     "beginner": {
+      "steps": [
+       "A view is a saved query with a name: CREATE VIEW active_customers AS SELECT ...",
+       "You query it like a table, but it runs the underlying query each time.",
+       "A materialized view stores the result, so reads are fast.",
+       "You refresh it to update the stored result: REFRESH MATERIALIZED VIEW sales_summary.",
+       "REFRESH ... CONCURRENTLY lets people keep reading during the refresh (needs a unique index)."
+      ],
+      "terms": [
+       {
+        "term": "View",
+        "means": "A named query, computed on each use."
+       },
+       {
+        "term": "Materialized view",
+        "means": "A stored query result, refreshed on demand."
+       },
+       {
+        "term": "Refresh",
+        "means": "Recomputing a materialized view."
+       },
+       {
+        "term": "CONCURRENTLY",
+        "means": "Refreshing without blocking readers."
+       }
+      ],
+      "mixup": {
+       "myth": "A view makes the query faster.",
+       "truth": "A plain view is just a named query: it runs at full cost every time. Only a materialized view stores results, and then they're as old as the last refresh."
+      }
+     },
+     "advanced": {
+      "tradeoffs": [
+       "Views simplify and hide complexity (and can restrict columns for security) with no storage cost.",
+       "Materialized views make heavy reports fast but are stale between refreshes and refresh cost grows with data.",
+       "For frequently changing data, an incrementally updated summary table may beat full refreshes."
+      ],
+      "numbers": [
+       "A full refresh recomputes everything: fine for minutes-old dashboards, costly every few seconds.",
+       "CONCURRENTLY is slower than a blocking refresh but keeps reads available."
+      ],
+      "story": {
+       "title": "The dashboard blocked during refresh",
+       "broke": "A sales materialized view refreshed every 10 minutes without CONCURRENTLY. Each refresh took 90 s and blocked all dashboard queries.",
+       "found": "Dashboard timeouts happened every 10 minutes like clockwork.",
+       "fixed": "They added a unique index and used REFRESH ... CONCURRENTLY, and moved to a 30-minute schedule since nobody needed fresher data."
+      },
+      "interview": [
+       {
+        "q": "When would you use a materialized view?",
+        "a": "For expensive aggregations or joins that many users read and that can be a few minutes old: dashboards, reports, search facets. Refresh on a schedule or after batch loads.",
+        "followUp": "What if data must be fresh within seconds?"
+       },
+       {
+        "q": "How can views help with security?",
+        "a": "Expose only allowed columns or rows to a role (with security_barrier, or row-level security), so applications or analysts never query base tables directly.",
+        "followUp": "What's row-level security?"
+       }
+      ],
+      "quiz": [
+       {
+        "q": "A dashboard query takes 30 s and can be 15 minutes old. Good approach?",
+        "right": "A materialized view refreshed every 15 minutes",
+        "wrong": [
+         "A normal view",
+         "A bigger LIMIT",
+         "Remove all indexes"
+        ],
+        "why": "Storing the result makes reads fast; the staleness is acceptable."
+       },
+       {
+        "q": "REFRESH MATERIALIZED VIEW blocks readers. How to avoid it?",
+        "right": "Add a unique index and refresh CONCURRENTLY",
+        "wrong": [
+         "Turn it into a normal view",
+         "Refresh every second",
+         "Use SELECT FOR UPDATE"
+        ],
+        "why": "Concurrent refresh needs a unique index to match rows."
+       }
+      ]
+     }
     }
    ]
   },
@@ -567,7 +1577,8 @@
         "About 1000",
         "Exactly 1"
        ],
-       "why": "Each page holds hundreds of keys, so the tree is shallow."
+       "why": "Each page holds hundreds of keys, so the tree is shallow.",
+       "hint": "Each level narrows the range by hundreds of times."
       },
       {
        "q": "Why might the planner ignore an index on status?",
@@ -577,11 +1588,95 @@
         "Status is a reserved word",
         "The index is always corrupted"
        ],
-       "why": "Random heap access for most of the table costs more than reading it straight."
+       "why": "Random heap access for most of the table costs more than reading it straight.",
+       "hint": "Think about a condition most rows match."
       }
      ],
      "picture": "           [ root: 100 | 500 ]\n          /          |          \\\n   [10|40|70]   [200|300|400]   [600|800]\n      │ leaves linked ↔ ↔ ↔ for range scans\n   key → (page, offset) in the table heap",
-     "lang": "sql"
+     "lang": "sql",
+     "beginner": {
+      "steps": [
+       "Without an index, finding id 42 means reading every row.",
+       "A B-tree index keeps keys sorted in a tree of pages.",
+       "The top page points to ranges, the next level to smaller ranges, down to leaf pages pointing at rows.",
+       "A lookup reads only 3–4 pages even for millions of rows.",
+       "Because it's sorted, it also answers ranges (dates between) and ORDER BY quickly."
+      ],
+      "terms": [
+       {
+        "term": "B-tree",
+        "means": "A balanced, sorted tree of pages; the default index type."
+       },
+       {
+        "term": "Leaf page",
+        "means": "The bottom level, holding keys and pointers to rows."
+       },
+       {
+        "term": "Selectivity",
+        "means": "How small a share of rows a condition matches."
+       },
+       {
+        "term": "Sequential scan",
+        "means": "Reading the whole table page by page."
+       }
+      ],
+      "mixup": {
+       "myth": "If a column has an index, queries on it always use it.",
+       "truth": "When a condition matches a big share of rows (like status = 'ACTIVE' for 90%), reading the whole table is cheaper than jumping through the index, so the planner skips it."
+      }
+     },
+     "advanced": {
+      "tradeoffs": [
+       "Indexes speed reads but slow every insert, update and delete that touches the column.",
+       "Each index uses disk and memory; unused indexes are pure cost.",
+       "Random keys (UUIDv4) spread inserts over the tree, causing page splits; sequential keys append."
+      ],
+      "numbers": [
+       "Each B-tree page holds hundreds of keys, so 3–4 levels cover hundreds of millions of rows.",
+       "An index lookup touching a few pages can take microseconds when cached.",
+       "Indexes on low-selectivity columns (booleans) rarely help on their own."
+      ],
+      "story": {
+       "title": "Ten indexes, slow inserts",
+       "broke": "An events table had ten indexes added over time 'just in case'. Inserts slowed to 15 ms each and the write-heavy service fell behind.",
+       "found": "pg_stat_user_indexes showed six indexes with zero scans in months.",
+       "fixed": "They dropped the unused indexes; insert time fell to 3 ms."
+      },
+      "interview": [
+       {
+        "q": "How does a B-tree lookup work and why is it fast?",
+        "a": "Start at the root page, compare the key to separators, follow the child pointer, repeat until the leaf, then fetch the row. With high fan-out, depth stays 3–4 even for huge tables, and upper levels stay in memory.",
+        "followUp": "Why are range queries efficient?"
+       },
+       {
+        "q": "How do you find unused or missing indexes?",
+        "a": "pg_stat_user_indexes for idx_scan = 0 over a long period (unused); slow query logs and EXPLAIN showing large sequential scans on selective filters (missing); pg_stat_statements for the heaviest queries.",
+        "followUp": "What's the risk of dropping an 'unused' index?"
+       }
+      ],
+      "quiz": [
+       {
+        "q": "A table has 50M rows and an index on id. Roughly how many pages does WHERE id = 7 read?",
+        "right": "About 4",
+        "wrong": [
+         "About 50,000",
+         "About 50 million",
+         "About 500"
+        ],
+        "why": "The tree is only a few levels deep."
+       },
+       {
+        "q": "Inserts get slower as more indexes are added. Why?",
+        "right": "Every insert must update each index",
+        "wrong": [
+         "Indexes lock the table",
+         "Indexes disable caching",
+         "The planner runs for inserts"
+        ],
+        "why": "Each index is another structure to change on write."
+       }
+      ]
+     }
     },
     {
      "id": "sql-index-kinds",
@@ -610,7 +1705,8 @@
         "WHERE status = ?",
         "ORDER BY total"
        ],
-       "why": "Queries must use the leftmost column(s)."
+       "why": "Queries must use the leftmost column(s).",
+       "hint": "The index is sorted by the first column, then the second within it."
       },
       {
        "q": "Which index type suits jsonb containment (@>) queries?",
@@ -620,10 +1716,94 @@
         "BRIN",
         "Hash"
        ],
-       "why": "GIN indexes each key/value inside the document."
+       "why": "GIN indexes each key/value inside the document.",
+       "hint": "Containment on documents needs an index of every key and value."
       }
      ],
-     "lang": "sql"
+     "lang": "sql",
+     "beginner": {
+      "steps": [
+       "Composite index: several columns, e.g. (customer_id, created_at), for 'this customer's orders by date'.",
+       "Column order matters: the index helps queries that filter on the first column.",
+       "Partial index: only some rows, e.g. WHERE status = 'PENDING'. Small and fast.",
+       "Covering index: INCLUDE extra columns so the query never touches the table.",
+       "Other types: GIN for jsonb and full-text search, GiST for geometry and ranges, BRIN for huge time-ordered tables."
+      ],
+      "terms": [
+       {
+        "term": "Composite index",
+        "means": "An index on more than one column."
+       },
+       {
+        "term": "Partial index",
+        "means": "An index on a subset of rows."
+       },
+       {
+        "term": "Covering index",
+        "means": "Holds every column a query needs (index-only scan)."
+       },
+       {
+        "term": "GIN",
+        "means": "An index type for many values per row, like jsonb keys or words."
+       }
+      ],
+      "mixup": {
+       "myth": "An index on (a, b) also helps queries filtering only on b.",
+       "truth": "A B-tree on (a, b) is sorted by a first. A filter on b alone usually can't use it efficiently; put the column you always filter on first."
+      }
+     },
+     "advanced": {
+      "tradeoffs": [
+       "Composite indexes serve specific queries very well but can't help every combination; design them around real queries.",
+       "Partial indexes are tiny and fast but only work when the query repeats the same condition.",
+       "BRIN indexes are minuscule for append-only time data but only help if data is physically in time order."
+      ],
+      "numbers": [
+       "A partial index on 1% of rows is roughly 1% the size of a full one.",
+       "A BRIN index on a billion-row time-series table can be a few MB, vs tens of GB for a B-tree.",
+       "Index-only scans need the visibility map to be up to date (vacuum)."
+      ],
+      "story": {
+       "title": "The queue table that slowed down",
+       "broke": "A jobs table with 200M rows (mostly DONE) had an index on status. Workers polling for PENDING jobs got slower every week.",
+       "found": "EXPLAIN showed large index scans because the status index covered all rows.",
+       "fixed": "A partial index on (created_at) WHERE status = 'PENDING' stayed tiny, and the poll query dropped from 400 ms to 2 ms."
+      },
+      "interview": [
+       {
+        "q": "Design indexes for 'orders for a customer, newest first, paid only'.",
+        "a": "A composite index on (customer_id, created_at DESC) with a partial condition WHERE status = 'PAID' if that's the main query, or include status as a second column if other statuses are queried too.",
+        "followUp": "What would make it an index-only scan?"
+       },
+       {
+        "q": "How do you index a jsonb column?",
+        "a": "A GIN index (jsonb_path_ops for @> containment) for flexible queries, or expression B-tree indexes on specific extracted fields (attrs->>'color') that are queried often.",
+        "followUp": "When is an expression index better than GIN?"
+       }
+      ],
+      "quiz": [
+       {
+        "q": "Queries filter WHERE tenant_id = ? AND created_at > ?. Best index?",
+        "right": "(tenant_id, created_at)",
+        "wrong": [
+         "(created_at, tenant_id)",
+         "(created_at)",
+         "Separate indexes on each, and hope"
+        ],
+        "why": "Equality column first, then the range column."
+       },
+       {
+        "q": "A 2-billion-row log table is queried by time range and always appended in time order. Smallest useful index?",
+        "right": "BRIN on the timestamp",
+        "wrong": [
+         "B-tree on every column",
+         "GIN on the message",
+         "Hash index on id"
+        ],
+        "why": "BRIN summarises block ranges, perfect for naturally ordered data."
+       }
+      ]
+     }
     },
     {
      "id": "sql-explain",
@@ -652,7 +1832,8 @@
         "Rewrite in Java",
         "Drop all indexes"
        ],
-       "why": "Bad estimates lead to bad plan choices."
+       "why": "Bad estimates lead to bad plan choices.",
+       "hint": "Bad estimates usually mean the planner's knowledge of the data is stale or too simple."
       },
       {
        "q": "What does EXPLAIN ANALYZE do that EXPLAIN doesn't?",
@@ -662,10 +1843,93 @@
         "Creates missing indexes",
         "Shows the SQL text"
        ],
-       "why": "So be careful with data-changing statements."
+       "why": "So be careful with data-changing statements.",
+       "hint": "One of them really executes the statement."
       }
      ],
-     "lang": "sql"
+     "lang": "sql",
+     "beginner": {
+      "steps": [
+       "Put EXPLAIN in front of a query to see the plan the database will use.",
+       "EXPLAIN ANALYZE actually runs it and shows real times and row counts.",
+       "Read from the innermost (most indented) steps outward.",
+       "Look for big sequential scans on large tables, and for estimated rows far from actual rows.",
+       "Add BUFFERS to see how much data was read from memory vs disk."
+      ],
+      "terms": [
+       {
+        "term": "Plan",
+        "means": "The steps the database chooses to run a query."
+       },
+       {
+        "term": "Seq Scan / Index Scan",
+        "means": "Read the whole table / use an index."
+       },
+       {
+        "term": "Estimate vs actual",
+        "means": "How many rows the planner expected vs got."
+       },
+       {
+        "term": "BUFFERS",
+        "means": "Pages read from cache (hit) or disk (read)."
+       }
+      ],
+      "mixup": {
+       "myth": "EXPLAIN shows how long the query will take.",
+       "truth": "Plain EXPLAIN only shows estimates in abstract cost units. EXPLAIN ANALYZE runs the query for real times. Be careful: it really executes INSERT/UPDATE/DELETE, so wrap those in a rolled-back transaction."
+      }
+     },
+     "advanced": {
+      "tradeoffs": [
+       "EXPLAIN ANALYZE gives truth but costs a full run; EXPLAIN is free but may mislead.",
+       "auto_explain logs plans for slow queries in production automatically, at some overhead.",
+       "Forcing plans with settings (enable_seqscan=off) helps diagnosis but shouldn't be used in production code."
+      ],
+      "numbers": [
+       "Row estimate errors of 100× or more often cause wrong join choices (nested loop over millions).",
+       "shared hit = from cache, read = from disk; lots of reads on a hot query means it doesn't fit in memory."
+      ],
+      "story": {
+       "title": "The nested loop over half a million rows",
+       "broke": "A report query jumped from 1 s to 4 minutes after a data import.",
+       "found": "EXPLAIN ANALYZE showed estimated rows=12, actual rows=480,000 on one step, so the planner picked a nested loop.",
+       "fixed": "Running ANALYZE on the imported table fixed the estimates; the planner switched to a hash join and the query returned in 1.2 s."
+      },
+      "interview": [
+       {
+        "q": "How do you investigate a slow query?",
+        "a": "Get the exact query and parameters, run EXPLAIN (ANALYZE, BUFFERS), find the step with the most time, compare estimated vs actual rows, check for missing indexes or stale statistics, then test one change at a time.",
+        "followUp": "What would you do if you can't run it in production?"
+       },
+       {
+        "q": "What causes bad row estimates?",
+        "a": "Stale statistics after big changes, correlated columns (city and postcode), skewed data, functions on columns, and parameters that differ wildly between calls.",
+        "followUp": "How does CREATE STATISTICS help?"
+       }
+      ],
+      "quiz": [
+       {
+        "q": "EXPLAIN ANALYZE shows Seq Scan on orders (rows=40M) filtering by customer_id. Fix to try first?",
+        "right": "Add an index on orders(customer_id)",
+        "wrong": [
+         "Increase shared_buffers to 1 TB",
+         "Rewrite in a stored procedure",
+         "Add LIMIT to the query"
+        ],
+        "why": "A selective filter without an index forces a full scan."
+       },
+       {
+        "q": "You want real timings for a DELETE without actually deleting. How?",
+        "right": "Run EXPLAIN ANALYZE inside a transaction and roll back",
+        "wrong": [
+         "Use plain EXPLAIN",
+         "Run it on Friday night",
+         "Add LIMIT 0"
+        ],
+        "why": "EXPLAIN ANALYZE executes the statement; ROLLBACK undoes it."
+       }
+      ]
+     }
     }
    ]
   },
@@ -703,7 +1967,8 @@
         "Consistency",
         "Atomicity only"
        ],
-       "why": "Commits are flushed to the WAL before returning."
+       "why": "Commits are flushed to the WAL before returning.",
+       "hint": "Which letter is about surviving a crash?"
       },
       {
        "q": "Why are very long transactions harmful in PostgreSQL?",
@@ -713,10 +1978,94 @@
         "They can't be rolled back",
         "They disable indexes"
        ],
-       "why": "Old snapshots keep dead row versions alive."
+       "why": "Old snapshots keep dead row versions alive.",
+       "hint": "Think about what cleanup can't do while an old transaction might still need old rows."
       }
      ],
-     "lang": "sql"
+     "lang": "sql",
+     "beginner": {
+      "steps": [
+       "A transaction groups changes: move ₹500 from account A to B.",
+       "Atomicity: both the debit and credit happen, or neither.",
+       "Consistency: rules and constraints hold before and after.",
+       "Isolation: other transactions don't see the half-finished transfer.",
+       "Durability: once COMMIT returns, the transfer survives a crash."
+      ],
+      "terms": [
+       {
+        "term": "Transaction",
+        "means": "A group of statements that succeed or fail together."
+       },
+       {
+        "term": "COMMIT / ROLLBACK",
+        "means": "Make changes permanent / undo them."
+       },
+       {
+        "term": "Isolation",
+        "means": "How much concurrent transactions see of each other."
+       },
+       {
+        "term": "WAL",
+        "means": "Write-ahead log that makes commits durable."
+       }
+      ],
+      "mixup": {
+       "myth": "A transaction locks the tables it touches until it ends, so keep everything in one big transaction to be safe.",
+       "truth": "Long transactions hold row locks, block schema changes and stop VACUUM cleaning up. Keep transactions short: do slow work (API calls) outside them."
+      }
+     },
+     "advanced": {
+      "tradeoffs": [
+       "Bigger transactions make multi-step changes safe but increase lock time and conflicts.",
+       "Calling external APIs inside a transaction can hold locks for seconds; use the outbox pattern instead.",
+       "Synchronous commit guarantees durability at some latency; async commit is faster but can lose the last few commits."
+      ],
+      "numbers": [
+       "A simple commit typically takes well under a millisecond to a few ms, mostly the WAL flush.",
+       "Transactions open for hours can cause massive bloat on busy tables.",
+       "idle_in_transaction_session_timeout kills sessions that forget to commit."
+      ],
+      "story": {
+       "title": "The transaction that waited on a payment API",
+       "broke": "Checkout opened a transaction, reserved stock, then called the payment provider (2–8 s) before committing. Under load, stock rows stayed locked and other buyers waited or timed out.",
+       "found": "pg_stat_activity showed many sessions 'idle in transaction' holding locks.",
+       "fixed": "They reserved stock in a short transaction, called payment outside it, and recorded the result in a second short transaction, with a saga to release stock on failure."
+      },
+      "interview": [
+       {
+        "q": "Why shouldn't you call an external API inside a database transaction?",
+        "a": "It holds locks and a connection for the API's latency, can't be rolled back if the transaction later fails, and stalls VACUUM. Split into short transactions with an outbox or saga.",
+        "followUp": "How do you make sure the API call happens if the transaction commits?"
+       },
+       {
+        "q": "Which ACID property is hardest to scale across machines?",
+        "a": "Isolation and atomicity across nodes need coordination (2PC, consensus), adding latency and failure modes. That's why distributed systems lean on sagas and eventual consistency.",
+        "followUp": "Which databases offer distributed ACID?"
+       }
+      ],
+      "quiz": [
+       {
+        "q": "A transfer debited A but the server crashed before crediting B. With a transaction, after restart…",
+        "right": "Neither change is visible",
+        "wrong": [
+         "Only the debit is saved",
+         "Only the credit is saved",
+         "Both are saved"
+        ],
+        "why": "Atomicity means an uncommitted transaction leaves no trace."
+       },
+       {
+        "q": "Sessions sit 'idle in transaction' for minutes. Main risk?",
+        "right": "Held locks and blocked VACUUM cause waits and bloat",
+        "wrong": [
+         "Faster queries",
+         "Lost commits",
+         "Extra indexes"
+        ],
+        "why": "Open transactions keep locks and old row versions alive."
+       }
+      ]
+     }
     },
     {
      "id": "sql-mvcc",
@@ -745,7 +2094,8 @@
         "The whole page is rewritten",
         "The table is locked"
        ],
-       "why": "That's MVCC; VACUUM cleans up later."
+       "why": "That's MVCC; VACUUM cleans up later.",
+       "hint": "Think about what happens to the old version."
       },
       {
        "q": "Do readers block writers in PostgreSQL?",
@@ -755,11 +2105,95 @@
         "Only in READ COMMITTED",
         "Only on indexes"
        ],
-       "why": "Readers use snapshots of older versions."
+       "why": "Readers use snapshots of older versions.",
+       "hint": "Each side sees its own version."
       }
      ],
      "picture": "tuple v1  xmin=9001 xmax=9002  balance=500   ← visible to snapshots before 9002\ntuple v2  xmin=9002 xmax=0     balance=450   ← visible after 9002 commits\n                         VACUUM removes v1 once no snapshot needs it",
-     "lang": "sql"
+     "lang": "sql",
+     "beginner": {
+      "steps": [
+       "Two people use the same table at once: one reads, one updates.",
+       "PostgreSQL doesn't overwrite the row. An UPDATE writes a new version and marks the old one as replaced.",
+       "Each transaction has a snapshot: it sees the versions that were committed when it started (or when each statement started).",
+       "So readers never wait for writers, and writers never wait for readers.",
+       "Old versions nobody can see any more are cleaned up later by VACUUM."
+      ],
+      "terms": [
+       {
+        "term": "MVCC",
+        "means": "Multi-Version Concurrency Control: keep several row versions."
+       },
+       {
+        "term": "Snapshot",
+        "means": "The set of committed data a transaction can see."
+       },
+       {
+        "term": "Dead tuple",
+        "means": "An old row version no transaction needs."
+       },
+       {
+        "term": "xmin / xmax",
+        "means": "Hidden columns saying which transactions created and replaced a row."
+       }
+      ],
+      "mixup": {
+       "myth": "An UPDATE changes the row in place.",
+       "truth": "In PostgreSQL an UPDATE writes a whole new row version. That's why updates create dead tuples, why VACUUM is needed, and why updating a big row often is costly."
+      }
+     },
+     "advanced": {
+      "tradeoffs": [
+       "MVCC gives great read concurrency but creates dead rows that need vacuuming.",
+       "HOT updates (no indexed column changes, free space on the page) avoid index updates; fillfactor below 100 helps them.",
+       "Writers still block writers on the same row."
+      ],
+      "numbers": [
+       "Each row version carries ~23 bytes of header.",
+       "Frequent updates of the same rows can bloat a table several times its real size if vacuum falls behind.",
+       "fillfactor 80–90 on hot update tables leaves room for HOT updates."
+      ],
+      "story": {
+       "title": "A tiny table, gigabytes on disk",
+       "broke": "A 'counters' table with 1,000 rows was updated 5,000 times a second. It grew to 30 GB and queries on it slowed down.",
+       "found": "pg_stat_user_tables showed millions of dead tuples and autovacuum constantly behind.",
+       "fixed": "They tuned autovacuum for that table, lowered fillfactor for HOT updates, and batched counter increments in Redis, flushing every few seconds."
+      },
+      "interview": [
+       {
+        "q": "Explain MVCC in PostgreSQL.",
+        "a": "Each row version has xmin/xmax transaction ids; a snapshot decides which versions a transaction sees; updates create new versions; readers and writers don't block each other; VACUUM removes versions no snapshot can see.",
+        "followUp": "What happens to indexes on an update?"
+       },
+       {
+        "q": "Why do long-running read queries cause bloat?",
+        "a": "Their snapshot might still need old row versions, so VACUUM can't remove dead tuples created after the snapshot began, anywhere in the database.",
+        "followUp": "How would you run long analytics queries safely?"
+       }
+      ],
+      "quiz": [
+       {
+        "q": "A long report is running while an UPDATE changes rows it reads. The report sees…",
+        "right": "The old versions from its snapshot",
+        "wrong": [
+         "The new versions as they change",
+         "An error",
+         "Blank rows"
+        ],
+        "why": "Each transaction reads from its own consistent snapshot."
+       },
+       {
+        "q": "A frequently updated small table keeps growing on disk. Why?",
+        "right": "Dead row versions accumulate faster than vacuum removes them",
+        "wrong": [
+         "Indexes are missing",
+         "The table has too few columns",
+         "MVCC is turned off"
+        ],
+        "why": "Every update leaves a dead version behind until vacuum runs."
+       }
+      ]
+     }
     },
     {
      "id": "sql-isolation",
@@ -788,7 +2222,8 @@
         "REPEATABLE READ",
         "READ UNCOMMITTED"
        ],
-       "why": "Each statement gets a new snapshot."
+       "why": "Each statement gets a new snapshot.",
+       "hint": "It's the weakest level PostgreSQL offers, and the default."
       },
       {
        "q": "What must an app do when a SERIALIZABLE transaction fails with 40001?",
@@ -798,10 +2233,93 @@
         "Retry only the last statement",
         "Lower the isolation level and continue"
        ],
-       "why": "Serialization failures are expected and safe to retry."
+       "why": "Serialization failures are expected and safe to retry.",
+       "hint": "The database couldn't guarantee a serial order, so the work must be done again."
       }
      ],
-     "lang": "sql"
+     "lang": "sql",
+     "beginner": {
+      "steps": [
+       "Isolation decides what a transaction sees of others running at the same time.",
+       "READ COMMITTED (PostgreSQL default): each statement sees data committed before it started.",
+       "REPEATABLE READ: the whole transaction sees one snapshot.",
+       "SERIALIZABLE: the result is as if transactions ran one after another; the database aborts ones that would break that.",
+       "At higher levels, your app must retry transactions that fail with a serialization error."
+      ],
+      "terms": [
+       {
+        "term": "Isolation level",
+        "means": "How strictly transactions are kept apart."
+       },
+       {
+        "term": "Dirty read",
+        "means": "Seeing uncommitted changes (PostgreSQL never allows it)."
+       },
+       {
+        "term": "Lost update",
+        "means": "Two writers overwrite each other's changes."
+       },
+       {
+        "term": "Write skew",
+        "means": "Two transactions each read, then write different rows, together breaking a rule."
+       }
+      ],
+      "mixup": {
+       "myth": "The default isolation level prevents all concurrency bugs.",
+       "truth": "READ COMMITTED allows lost updates and write skew when you read, decide in code, then write. Use atomic updates, SELECT FOR UPDATE, constraints or SERIALIZABLE for those flows."
+      }
+     },
+     "advanced": {
+      "tradeoffs": [
+       "Higher isolation prevents anomalies but causes more aborts and retries under contention.",
+       "SELECT ... FOR UPDATE prevents lost updates in READ COMMITTED but serialises access to hot rows.",
+       "Serializable in PostgreSQL (SSI) has modest overhead but needs retry logic everywhere it's used."
+      ],
+      "numbers": [
+       "SQLSTATE 40001 = serialization failure; retry the whole transaction, usually within a few attempts.",
+       "REPEATABLE READ in PostgreSQL also prevents phantom reads (stronger than the SQL standard requires)."
+      ],
+      "story": {
+       "title": "Two doctors, no one on call",
+       "broke": "An on-call app let a doctor go off call if at least one other doctor was on call. Two doctors clicked 'go off call' at the same moment; each saw the other on call and both left.",
+       "found": "The schedule showed zero doctors on call for a night shift.",
+       "fixed": "The transaction moved to SERIALIZABLE with a retry loop; one of the two requests now fails and retries, seeing the updated state."
+      },
+      "interview": [
+       {
+        "q": "How would you prevent lost updates on a balance in PostgreSQL?",
+        "a": "Use an atomic UPDATE (balance = balance - x WHERE balance >= x), or SELECT ... FOR UPDATE before computing, or optimistic locking with a version column, or SERIALIZABLE with retries.",
+        "followUp": "Which would you choose for a very hot account?"
+       },
+       {
+        "q": "What is write skew and how do you prevent it?",
+        "a": "Two transactions read an overlapping condition and write different rows, each valid alone but together breaking an invariant. Prevent with SERIALIZABLE, locking the rows that define the condition (FOR UPDATE), or a constraint that encodes the rule.",
+        "followUp": "Can a unique constraint prevent the doctors example?"
+       }
+      ],
+      "quiz": [
+       {
+        "q": "Two requests both read stock = 1 and both write stock = 0, selling two items. Which fix works in READ COMMITTED?",
+        "right": "UPDATE ... SET stock = stock - 1 WHERE id = ? AND stock > 0",
+        "wrong": [
+         "Reading stock twice",
+         "Adding an index on stock",
+         "Using LIMIT 1"
+        ],
+        "why": "The atomic conditional update checks and changes in one step."
+       },
+       {
+        "q": "Under SERIALIZABLE, a transaction fails with a serialization error. What now?",
+        "right": "Retry the whole transaction",
+        "wrong": [
+         "Ignore it; data is saved",
+         "Switch to READ UNCOMMITTED",
+         "Retry only the last statement"
+        ],
+        "why": "The transaction was rolled back and must run again from the start."
+       }
+      ]
+     }
     },
     {
      "id": "sql-locks",
@@ -830,7 +2348,8 @@
         "Waits for every lock",
         "Reads uncommitted data"
        ],
-       "why": "Ideal for many workers sharing a queue table."
+       "why": "Ideal for many workers sharing a queue table.",
+       "hint": "Free jobs are taken; busy ones are passed over."
       },
       {
        "q": "What happens when PostgreSQL detects a deadlock?",
@@ -840,10 +2359,94 @@
         "It restarts the server",
         "It commits both"
        ],
-       "why": "The other transaction can then proceed."
+       "why": "The other transaction can then proceed.",
+       "hint": "Neither can continue, so the database has to choose."
       }
      ],
-     "lang": "sql"
+     "lang": "sql",
+     "beginner": {
+      "steps": [
+       "UPDATE and DELETE lock the rows they change until the transaction ends.",
+       "SELECT ... FOR UPDATE locks rows you're about to change, so nobody else changes them first.",
+       "SKIP LOCKED lets workers take the next free job, skipping rows another worker has locked.",
+       "A deadlock: A holds row 1 and wants row 2, B holds row 2 and wants row 1.",
+       "PostgreSQL detects it and aborts one; avoid it by always locking rows in the same order."
+      ],
+      "terms": [
+       {
+        "term": "Row lock",
+        "means": "A lock on specific rows."
+       },
+       {
+        "term": "FOR UPDATE",
+        "means": "Lock selected rows for changing."
+       },
+       {
+        "term": "SKIP LOCKED",
+        "means": "Skip rows that are already locked instead of waiting."
+       },
+       {
+        "term": "Deadlock",
+        "means": "Two transactions each waiting for the other's lock."
+       }
+      ],
+      "mixup": {
+       "myth": "Deadlocks mean the database is broken.",
+       "truth": "Deadlocks come from the application locking the same rows in different orders. The database resolves them by aborting one transaction; fix the ordering and retry the victim."
+      }
+     },
+     "advanced": {
+      "tradeoffs": [
+       "FOR UPDATE prevents conflicts but makes concurrent requests wait; optimistic locking avoids waiting but retries on conflict.",
+       "SKIP LOCKED makes a good simple job queue in Postgres but isn't a replacement for a real queue at high volume.",
+       "lock_timeout stops requests waiting forever behind a long lock."
+      ],
+      "numbers": [
+       "Set lock_timeout (e.g. 2–5 s) for app queries and very short ones for migrations.",
+       "A SKIP LOCKED queue can handle thousands of jobs per second with a partial index on pending rows.",
+       "deadlock_timeout (default 1 s) is how long PostgreSQL waits before checking for deadlocks."
+      ],
+      "story": {
+       "title": "Transfers deadlocking at month end",
+       "broke": "Batch transfers between accounts deadlocked dozens of times an hour at month end; some failed permanently.",
+       "found": "Logs showed pairs of transactions locking accounts A then B and B then A.",
+       "fixed": "They sorted the two account ids and always locked the smaller first, and added a retry on deadlock errors."
+      },
+      "interview": [
+       {
+        "q": "How would you build a job queue on PostgreSQL?",
+        "a": "A jobs table with a partial index on pending jobs; workers run UPDATE ... SET status = 'RUNNING' WHERE id IN (SELECT id ... FOR UPDATE SKIP LOCKED LIMIT n) RETURNING *; visibility timeouts for crashed workers; retries and a dead state.",
+        "followUp": "When would you move to SQS or Kafka?"
+       },
+       {
+        "q": "How do you prevent deadlocks?",
+        "a": "Lock rows in a consistent order, keep transactions short, lock everything you need up front, avoid user interaction inside transactions, and retry deadlock victims.",
+        "followUp": "How do you find which queries deadlocked?"
+       }
+      ],
+      "quiz": [
+       {
+        "q": "Ten workers poll a jobs table and keep waiting on each other. Fix?",
+        "right": "SELECT ... FOR UPDATE SKIP LOCKED",
+        "wrong": [
+         "SELECT without locks",
+         "LOCK TABLE jobs",
+         "A bigger LIMIT"
+        ],
+        "why": "Each worker takes unlocked jobs and skips ones in progress."
+       },
+       {
+        "q": "Two transfers lock accounts in opposite orders and deadlock. Best prevention?",
+        "right": "Always lock accounts in a fixed order, e.g. by id",
+        "wrong": [
+         "Raise deadlock_timeout",
+         "Use a bigger server",
+         "Disable foreign keys"
+        ],
+        "why": "A consistent order makes the circular wait impossible."
+       }
+      ]
+     }
     }
    ]
   },
@@ -881,7 +2484,8 @@
         "64 KB",
         "1 MB"
        ],
-       "why": "Tables and indexes are made of 8 KB pages."
+       "why": "Tables and indexes are made of 8 KB pages.",
+       "hint": "It's a small power of two in kilobytes."
       },
       {
        "q": "Where do very large column values go?",
@@ -891,10 +2495,94 @@
         "Into the WAL only",
         "Into a separate database"
        ],
-       "why": "The main row keeps a pointer."
+       "why": "The main row keeps a pointer.",
+       "hint": "Big values are moved out of line."
       }
      ],
-     "lang": "sql"
+     "lang": "sql",
+     "beginner": {
+      "steps": [
+       "PostgreSQL stores a table as a file of 8 KB pages.",
+       "Each page holds many row versions (tuples) plus free space.",
+       "The table itself is called the heap: rows in no particular order.",
+       "Indexes point to rows by page number and position.",
+       "Very large values (long text, big jsonb) are moved out of the page into a TOAST table, often compressed."
+      ],
+      "terms": [
+       {
+        "term": "Page",
+        "means": "The 8 KB block PostgreSQL reads and writes."
+       },
+       {
+        "term": "Heap",
+        "means": "The table's main storage, rows in no order."
+       },
+       {
+        "term": "Tuple",
+        "means": "One row version."
+       },
+       {
+        "term": "TOAST",
+        "means": "Storage for oversized column values, out of line."
+       }
+      ],
+      "mixup": {
+       "myth": "A row is stored as one neat record on disk wherever it fits.",
+       "truth": "Rows live in 8 KB pages; updates create new versions that may land on other pages, and big values are split out to TOAST. Page-level layout explains bloat, HOT updates and why big rows are slow."
+      }
+     },
+     "advanced": {
+      "tradeoffs": [
+       "Wide rows mean fewer rows per page and more I/O; splitting rarely used big columns into another table can help.",
+       "TOAST compression saves space but costs CPU to read; lz4 (PG 14+) is faster than the default pglz.",
+       "Clustering a table by an index improves range reads but the order decays as rows change."
+      ],
+      "numbers": [
+       "A page is 8 KB; values over ~2 KB are candidates for TOAST.",
+       "Reading one column of a TOASTed value fetches and decompresses the whole value.",
+       "Row header ~23 bytes plus alignment padding; column order can waste space."
+      ],
+      "story": {
+       "title": "SELECT * that read gigabytes",
+       "broke": "A product list query used SELECT * on a table with a large description_html jsonb column. It fetched and decompressed megabytes per page of results.",
+       "found": "EXPLAIN (ANALYZE, BUFFERS) showed huge TOAST reads for a simple list.",
+       "fixed": "The list query selected only needed columns, and the big document moved to a separate table loaded only on the detail page."
+      },
+      "interview": [
+       {
+        "q": "Why do wide tables hurt performance?",
+        "a": "Fewer rows fit per 8 KB page, so scans read more pages; updates copy the whole row version; and large values go to TOAST, adding extra reads and decompression when selected.",
+        "followUp": "How would you restructure a table with a 1 MB column?"
+       },
+       {
+        "q": "What does TOAST do and when does it matter?",
+        "a": "It compresses and moves large values out of the main table into chunks in a side table. It matters when queries fetch big columns unnecessarily or update them often.",
+        "followUp": "Which compression would you choose?"
+       }
+      ],
+      "quiz": [
+       {
+        "q": "A list page slows down after adding a large jsonb column. Likely fix?",
+        "right": "Select only the columns the list needs",
+        "wrong": [
+         "Add a B-tree index on the jsonb",
+         "Increase max_connections",
+         "Use SERIALIZABLE"
+        ],
+        "why": "Fetching the big column forces TOAST reads and decompression."
+       },
+       {
+        "q": "What is the unit PostgreSQL reads from disk?",
+        "right": "An 8 KB page",
+        "wrong": [
+         "One row",
+         "One column",
+         "A 1 MB block"
+        ],
+        "why": "Everything in the heap and indexes is stored in pages."
+       }
+      ]
+     }
     },
     {
      "id": "sql-wal",
@@ -923,7 +2611,8 @@
         "To compress data",
         "Because pages are read-only"
        ],
-       "why": "Data pages can be written lazily later."
+       "why": "Data pages can be written lazily later.",
+       "hint": "Appending to one file is much faster than updating pages all over the disk."
       },
       {
        "q": "What does synchronous_commit = off risk?",
@@ -933,10 +2622,94 @@
         "Losing the whole database",
         "Breaking indexes"
        ],
-       "why": "WAL isn't flushed before the commit returns."
+       "why": "WAL isn't flushed before the commit returns.",
+       "hint": "The database says 'committed' before the log is on disk."
       }
      ],
-     "lang": "sql"
+     "lang": "sql",
+     "beginner": {
+      "steps": [
+       "Before changing a data page, PostgreSQL writes a record of the change to the write-ahead log (WAL).",
+       "COMMIT waits until the WAL record is safely on disk. Data pages can be written later.",
+       "A checkpoint periodically flushes changed data pages so old WAL can be recycled.",
+       "After a crash, PostgreSQL replays WAL from the last checkpoint to restore every committed change.",
+       "The same WAL feeds replicas and point-in-time recovery."
+      ],
+      "terms": [
+       {
+        "term": "WAL",
+        "means": "The log of changes written before data files."
+       },
+       {
+        "term": "Checkpoint",
+        "means": "A point where all changes so far are flushed to data files."
+       },
+       {
+        "term": "Crash recovery",
+        "means": "Replaying WAL to get back to a consistent state."
+       },
+       {
+        "term": "PITR",
+        "means": "Point-in-time recovery: restore a backup and replay WAL to a chosen moment."
+       }
+      ],
+      "mixup": {
+       "myth": "COMMIT writes my rows into the table files immediately.",
+       "truth": "COMMIT only waits for the WAL to reach disk, which is a fast sequential write. The table pages are updated in memory and written later; the WAL makes that safe."
+      }
+     },
+     "advanced": {
+      "tradeoffs": [
+       "Frequent checkpoints shorten recovery but cause write spikes; infrequent ones are smoother but recovery takes longer.",
+       "synchronous_commit = off speeds up commits but can lose the last ~few hundred ms of commits on a crash (no corruption).",
+       "Full-page writes after a checkpoint protect against torn pages but increase WAL volume."
+      ],
+      "numbers": [
+       "Default checkpoint_timeout: 5 min; max_wal_size controls how much WAL triggers a checkpoint.",
+       "A commit's durability cost is roughly one disk flush: fast SSDs make it sub-millisecond.",
+       "WAL archiving plus a base backup enables restoring to any second in the retention window."
+      ],
+      "story": {
+       "title": "Restoring to one minute before the mistake",
+       "broke": "A developer ran a DELETE on production without a WHERE at 14:32.",
+       "found": "Audit logs pinned the exact time of the statement.",
+       "fixed": "The team restored the latest base backup and replayed archived WAL to 14:31:59 on a new instance, copied the lost rows back, and lost nothing else."
+      },
+      "interview": [
+       {
+        "q": "How does PostgreSQL survive a power cut without losing committed data?",
+        "a": "Every change is logged in WAL and flushed at commit; on restart it replays WAL from the last checkpoint onto the data files, reconstructing all committed work and discarding uncommitted work.",
+        "followUp": "What would happen if the disk lied about flushing?"
+       },
+       {
+        "q": "How would you set up point-in-time recovery?",
+        "a": "Regular base backups plus continuous WAL archiving to durable storage (e.g. S3), tested restores, and a retention period matching how far back you may need to go. Managed services do this for you.",
+        "followUp": "How often would you test restores?"
+       }
+      ],
+      "quiz": [
+       {
+        "q": "synchronous_commit is off and the server crashes. What's the risk?",
+        "right": "The last few commits may be lost, but data isn't corrupted",
+        "wrong": [
+         "The whole database is corrupted",
+         "All data since the last backup is lost",
+         "Nothing at all"
+        ],
+        "why": "Commits returned before their WAL was flushed."
+       },
+       {
+        "q": "Someone dropped a table by mistake an hour ago. What recovers it with minimal loss?",
+        "right": "Point-in-time recovery to just before the drop",
+        "wrong": [
+         "VACUUM FULL",
+         "Restarting PostgreSQL",
+         "Increasing max_wal_size"
+        ],
+        "why": "A base backup plus WAL replay can stop at any moment."
+       }
+      ]
+     }
     },
     {
      "id": "sql-planner",
@@ -965,7 +2738,8 @@
         "Drop the indexes",
         "Increase max_connections"
        ],
-       "why": "Autovacuum may not have analysed the new data yet."
+       "why": "Autovacuum may not have analysed the new data yet.",
+       "hint": "After a big load, what does the planner not know yet?"
       },
       {
        "q": "What does CREATE STATISTICS help with?",
@@ -975,10 +2749,94 @@
         "Index creation",
         "Connection pooling"
        ],
-       "why": "The planner otherwise assumes independence."
+       "why": "The planner otherwise assumes independence.",
+       "hint": "Columns that move together, like city and postcode."
       }
      ],
-     "lang": "sql"
+     "lang": "sql",
+     "beginner": {
+      "steps": [
+       "For each query, the planner considers ways to run it: which indexes, join orders and algorithms.",
+       "It estimates the cost of each plan using statistics about the data.",
+       "Statistics say how many rows a table has and how values are distributed.",
+       "ANALYZE (and autovacuum) refreshes those statistics.",
+       "Wrong statistics lead to wrong estimates, which lead to slow plans."
+      ],
+      "terms": [
+       {
+        "term": "Planner",
+        "means": "The part that picks how to run a query."
+       },
+       {
+        "term": "Statistics",
+        "means": "Summaries of data: row counts, common values, histograms."
+       },
+       {
+        "term": "ANALYZE",
+        "means": "The command that collects fresh statistics."
+       },
+       {
+        "term": "Extended statistics",
+        "means": "Stats on combinations of columns."
+       }
+      ],
+      "mixup": {
+       "myth": "The planner always picks the fastest plan.",
+       "truth": "It picks the plan it estimates is cheapest. With stale or simplistic statistics (like correlated columns) its estimates can be far off, and then it picks a slow plan."
+      }
+     },
+     "advanced": {
+      "tradeoffs": [
+       "Higher statistics targets give better estimates on skewed columns but make ANALYZE slower.",
+       "Prepared statements may use a generic plan that's bad for unusual parameter values.",
+       "Extended statistics fix correlated-column estimates at a small storage cost."
+      ],
+      "numbers": [
+       "default_statistics_target = 100; raise to 500–1000 for skewed columns.",
+       "Autovacuum runs ANALYZE after about 10% of a table changes by default; huge tables may need lower thresholds.",
+       "Bad estimates of 100× or more often change join strategy."
+      ],
+      "story": {
+       "title": "The query that got slow every morning",
+       "broke": "A nightly import loaded millions of rows. Every morning, a key report ran for minutes until autovacuum eventually analysed the table around noon.",
+       "found": "EXPLAIN in the morning showed tiny row estimates for the newly loaded data.",
+       "fixed": "The import job now runs ANALYZE on the tables it loads as its last step, and morning reports run in seconds."
+      },
+      "interview": [
+       {
+        "q": "A query is fast for most customers but very slow for one large customer. Why?",
+        "a": "Skewed data: the plan chosen (often a generic or cached plan) suits small customers but not one with millions of rows. Fixes: higher stats targets, custom plans (plan_cache_mode), or separate handling for large tenants.",
+        "followUp": "How would you confirm it?"
+       },
+       {
+        "q": "When would you use CREATE STATISTICS?",
+        "a": "When filters use correlated columns together (city and postcode, country and currency) and the planner multiplies their selectivities, underestimating rows.",
+        "followUp": "What kinds of extended statistics are there?"
+       }
+      ],
+      "quiz": [
+       {
+        "q": "Right after a bulk load, queries choose terrible plans. First fix?",
+        "right": "Run ANALYZE on the loaded tables",
+        "wrong": [
+         "Drop all indexes",
+         "Increase max_connections",
+         "Restart the server"
+        ],
+        "why": "Fresh statistics give the planner accurate estimates."
+       },
+       {
+        "q": "Filtering on city AND postcode estimates 10 rows, but 50,000 match. Fix?",
+        "right": "Create extended statistics on (city, postcode)",
+        "wrong": [
+         "Add LIMIT 10",
+         "Use REPEATABLE READ",
+         "Lower work_mem"
+        ],
+        "why": "The planner wrongly treats the two columns as independent."
+       }
+      ]
+     }
     },
     {
      "id": "sql-vacuum",
@@ -1007,7 +2865,8 @@
         "Only with indexes",
         "Only on Sundays"
        ],
-       "why": "VACUUM FULL or pg_repack rewrite and shrink."
+       "why": "VACUUM FULL or pg_repack rewrite and shrink.",
+       "hint": "Space becomes reusable inside the file."
       },
       {
        "q": "What can stop VACUUM from removing dead rows?",
@@ -1017,10 +2876,94 @@
         "Small shared_buffers",
         "Using UUIDs"
        ],
-       "why": "They keep old snapshots alive."
+       "why": "They keep old snapshots alive.",
+       "hint": "Something may still need the old versions."
       }
      ],
-     "lang": "sql"
+     "lang": "sql",
+     "beginner": {
+      "steps": [
+       "Updates and deletes leave dead row versions behind.",
+       "VACUUM marks that space as reusable for new rows.",
+       "Autovacuum runs VACUUM automatically when enough rows have changed.",
+       "VACUUM also refreshes the visibility map (for index-only scans) and prevents transaction-id wraparound.",
+       "If dead rows pile up faster than vacuum cleans them, the table bloats and gets slower."
+      ],
+      "terms": [
+       {
+        "term": "Dead tuple",
+        "means": "An old row version nobody can see."
+       },
+       {
+        "term": "Autovacuum",
+        "means": "The background process that vacuums automatically."
+       },
+       {
+        "term": "Bloat",
+        "means": "Wasted space from dead rows and fragmentation."
+       },
+       {
+        "term": "Wraparound",
+        "means": "Transaction ids running out; vacuum must freeze old rows to prevent it."
+       }
+      ],
+      "mixup": {
+       "myth": "VACUUM shrinks the table file and gives disk space back.",
+       "truth": "Plain VACUUM makes space reusable inside the table; it usually doesn't shrink the file. VACUUM FULL or pg_repack rewrites the table to reclaim space (FULL locks it)."
+      }
+     },
+     "advanced": {
+      "tradeoffs": [
+       "Aggressive autovacuum keeps bloat low but uses I/O; lazy settings save I/O until bloat hurts.",
+       "VACUUM FULL reclaims space but takes an exclusive lock; pg_repack does it online.",
+       "Per-table autovacuum settings let hot tables vacuum more often."
+      ],
+      "numbers": [
+       "Default autovacuum triggers at ~20% dead rows (scale factor 0.2); big tables often use 0.01–0.05.",
+       "Wraparound protection forces vacuum well before ~2 billion transactions.",
+       "A forgotten replication slot or open transaction can block cleanup database-wide."
+      ],
+      "story": {
+       "title": "The forgotten transaction",
+       "broke": "A developer left a psql session open in a transaction for three days. Autovacuum couldn't remove dead rows, tables bloated, and queries slowed across the database.",
+       "found": "pg_stat_activity showed a session with xact_start three days ago.",
+       "fixed": "They terminated it, set idle_in_transaction_session_timeout to 10 minutes, and added an alert on the oldest open transaction."
+      },
+      "interview": [
+       {
+        "q": "A table is 5× bigger than its live data. What do you do?",
+        "a": "Find why vacuum fell behind (long transactions, replication slots, settings), fix autovacuum for the table, then reclaim space online with pg_repack (or VACUUM FULL in a maintenance window).",
+        "followUp": "How do you prevent it recurring?"
+       },
+       {
+        "q": "What is transaction id wraparound?",
+        "a": "Transaction ids are 32-bit; vacuum must freeze old rows so comparisons stay valid. If it can't, PostgreSQL eventually refuses writes to protect data. Monitor age(datfrozenxid).",
+        "followUp": "What can block freezing?"
+       }
+      ],
+      "quiz": [
+       {
+        "q": "Dead rows keep growing even though autovacuum runs. Likely cause?",
+        "right": "A long-open transaction or stale replication slot",
+        "wrong": [
+         "Too many indexes",
+         "The table has no primary key",
+         "Autovacuum is too fast"
+        ],
+        "why": "Cleanup can't remove versions an old snapshot might still need."
+       },
+       {
+        "q": "You need to reclaim disk space from a bloated table without downtime. Use…",
+        "right": "pg_repack",
+        "wrong": [
+         "Plain VACUUM",
+         "VACUUM FULL at peak time",
+         "DROP INDEX"
+        ],
+        "why": "pg_repack rewrites the table online with only brief locks."
+       }
+      ]
+     }
     }
    ]
   },
@@ -1058,7 +3001,8 @@
         "Connections are encrypted",
         "It breaks indexes"
        ],
-       "why": "Pool and multiplex instead."
+       "why": "Pool and multiplex instead.",
+       "hint": "Every connection is a whole process on the server."
       },
       {
        "q": "What does PgBouncer's transaction mode break?",
@@ -1068,10 +3012,94 @@
         "Indexes",
         "Replication"
        ],
-       "why": "A client may get a different server connection next time."
+       "why": "A client may get a different server connection next time.",
+       "hint": "The connection is handed to someone else after each transaction."
       }
      ],
-     "lang": "bash"
+     "lang": "bash",
+     "beginner": {
+      "steps": [
+       "Each PostgreSQL connection is a separate process using memory.",
+       "Opening a connection takes time, so apps keep a pool of open connections and reuse them.",
+       "With many app servers, each with a pool, the total can reach thousands: too many for the database.",
+       "A pooler like PgBouncer sits in between and shares a small number of database connections among many clients.",
+       "Size pools small: a few connections per CPU core of the database is usually best."
+      ],
+      "terms": [
+       {
+        "term": "Connection pool",
+        "means": "A set of reusable open connections."
+       },
+       {
+        "term": "HikariCP",
+        "means": "The common Java connection pool."
+       },
+       {
+        "term": "PgBouncer",
+        "means": "A lightweight pooler in front of PostgreSQL."
+       },
+       {
+        "term": "Transaction pooling",
+        "means": "A database connection is lent for one transaction at a time."
+       }
+      ],
+      "mixup": {
+       "myth": "More connections mean more throughput.",
+       "truth": "Past a point, more active connections make the database slower: they compete for CPU, locks and memory. A small pool with a queue is faster than hundreds of busy connections."
+      }
+     },
+     "advanced": {
+      "tradeoffs": [
+       "App-side pools are simple but multiply across instances; PgBouncer caps the total but adds a hop.",
+       "Transaction pooling scales furthest but breaks session features (SET, advisory locks, some prepared statements).",
+       "Serverless apps (Lambda) especially need a proxy (RDS Proxy) or they open a connection per invocation."
+      ],
+      "numbers": [
+       "A rough starting point for active connections: ~2–4 per database CPU core.",
+       "Each backend process often uses several MB of memory, more with large work_mem.",
+       "HikariCP default maximumPoolSize = 10 per app instance."
+      ],
+      "story": {
+       "title": "200 pods, 4,000 connections",
+       "broke": "After autoscaling to 200 pods with 20 connections each, the database hit max_connections, new pods failed to start, and existing queries slowed.",
+       "found": "pg_stat_activity showed thousands of idle connections and heavy CPU contention.",
+       "fixed": "Pools shrank to 5 per pod and traffic went through PgBouncer in transaction mode with 100 server connections; throughput went up."
+      },
+      "interview": [
+       {
+        "q": "How do you size a connection pool?",
+        "a": "Start from the database: a small multiple of its cores for active connections; divide across app instances; measure pool wait time and database CPU; add a pooler when instance counts grow.",
+        "followUp": "What metric tells you the pool is too small?"
+       },
+       {
+        "q": "What breaks with PgBouncer transaction pooling?",
+        "a": "Anything relying on session state across transactions: SET without LOCAL, session advisory locks, LISTEN/NOTIFY, temporary tables, and (in older versions) server-side prepared statements.",
+        "followUp": "How do you use prepared statements with it?"
+       }
+      ],
+      "quiz": [
+       {
+        "q": "200 app pods each open 20 connections and the database struggles. Best fix?",
+        "right": "Smaller pools plus a pooler like PgBouncer or RDS Proxy",
+        "wrong": [
+         "Raise max_connections to 10,000",
+         "Give each pod 50 connections",
+         "Use a bigger disk"
+        ],
+        "why": "Sharing fewer database connections reduces contention."
+       },
+       {
+        "q": "An app uses SET search_path per session behind PgBouncer transaction mode and sees wrong schemas. Why?",
+        "right": "Session settings don't stick when connections are shared per transaction",
+        "wrong": [
+         "PgBouncer deletes schemas",
+         "search_path is read-only",
+         "Indexes are missing"
+        ],
+        "why": "The next transaction may get a different server connection."
+       }
+      ]
+     }
     },
     {
      "id": "sql-replication",
@@ -1100,7 +3128,8 @@
         "VACUUM deleted it",
         "The transaction rolled back silently"
        ],
-       "why": "Asynchronous replicas can be behind."
+       "why": "Asynchronous replicas can be behind.",
+       "hint": "The write went to one server and the read to another."
       },
       {
        "q": "What does logical replication send?",
@@ -1110,10 +3139,94 @@
         "Raw WAL bytes for the entire cluster",
         "Only DDL"
        ],
-       "why": "It can replicate selected tables and feed CDC tools."
+       "why": "It can replicate selected tables and feed CDC tools.",
+       "hint": "It's about rows and tables, not raw log blocks."
       }
      ],
-     "lang": "sql"
+     "lang": "sql",
+     "beginner": {
+      "steps": [
+       "The primary database takes all writes.",
+       "Replicas receive a stream of changes (WAL) and replay them, staying almost up to date.",
+       "Send read-only queries to replicas to spread load; writes still go to the primary.",
+       "Replicas lag a little, so a read right after a write may return old data.",
+       "Logical replication sends row changes per table, useful for upgrades and moving data between systems."
+      ],
+      "terms": [
+       {
+        "term": "Primary / replica",
+        "means": "The writable database / read-only copies."
+       },
+       {
+        "term": "Streaming replication",
+        "means": "Shipping WAL continuously to replicas."
+       },
+       {
+        "term": "Replication lag",
+        "means": "How far behind a replica is."
+       },
+       {
+        "term": "Logical replication",
+        "means": "Replicating row-level changes of chosen tables."
+       }
+      ],
+      "mixup": {
+       "myth": "Read replicas are always up to date.",
+       "truth": "Asynchronous replicas can lag by milliseconds or, under load, seconds and more. Send reads that must see the latest data (like after your own write) to the primary."
+      }
+     },
+     "advanced": {
+      "tradeoffs": [
+       "Replicas scale reads but not writes, and lag complicates consistency.",
+       "Synchronous replication prevents data loss on failover but adds commit latency and can stall if a replica is slow.",
+       "Long queries on a replica can be cancelled or delay replay (hot_standby_feedback trade-offs)."
+      ],
+      "numbers": [
+       "Lag within a region is typically under a second; monitor it continuously.",
+       "Managed failover to a standby usually takes tens of seconds.",
+       "Logical replication lets you upgrade major versions with minimal downtime."
+      ],
+      "story": {
+       "title": "Orders missing from 'My orders'",
+       "broke": "After adding read replicas, users who placed an order and opened 'My orders' sometimes didn't see it and ordered again.",
+       "found": "Replica lag reached 3–4 s during peak hours; the list read from a replica.",
+       "fixed": "Reads within 10 s of a user's own write now go to the primary, and lag alerts fire above 1 s."
+      },
+      "interview": [
+       {
+        "q": "How would you use read replicas safely?",
+        "a": "Route heavy, tolerant reads (search, reports, browsing) to replicas; keep read-after-write and critical reads on the primary; monitor lag and pull lagging replicas out of rotation.",
+        "followUp": "How would the app know which reads can go to a replica?"
+       },
+       {
+        "q": "When would you use logical replication?",
+        "a": "Major version upgrades, migrating to a new cluster or cloud, replicating a subset of tables to another system, or consolidating databases, all with little downtime.",
+        "followUp": "What doesn't logical replication copy?"
+       }
+      ],
+      "quiz": [
+       {
+        "q": "A report hammering the primary slows checkout. Cheapest relief?",
+        "right": "Run the report on a read replica",
+        "wrong": [
+         "Shard the database",
+         "Add more indexes to orders",
+         "Turn off WAL"
+        ],
+        "why": "Replicas take heavy reads off the primary."
+       },
+       {
+        "q": "You need to upgrade PostgreSQL 14 to 17 with minimal downtime. Which feature helps?",
+        "right": "Logical replication to the new version, then switch",
+        "wrong": [
+         "Streaming replication between versions",
+         "VACUUM FULL",
+         "pg_dump during peak hours"
+        ],
+        "why": "Logical replication works across major versions."
+       }
+      ]
+     }
     },
     {
      "id": "sql-partition",
@@ -1142,7 +3255,8 @@
         "No need for indexes",
         "Automatic sharding"
        ],
-       "why": "DROP is instant and leaves no bloat."
+       "why": "DROP is instant and leaves no bloat.",
+       "hint": "Compare deleting 100M rows with dropping a table."
       },
       {
        "q": "A query without the partition key in WHERE…",
@@ -1152,10 +3266,94 @@
         "Scans only the newest",
         "Uses a hidden global index"
        ],
-       "why": "Pruning needs the key."
+       "why": "Pruning needs the key.",
+       "hint": "Without the key, the database can't rule partitions out."
       }
      ],
-     "lang": "sql"
+     "lang": "sql",
+     "beginner": {
+      "steps": [
+       "A table has billions of rows, mostly old events.",
+       "Partitioning splits it into child tables, e.g. one per month, behind the same table name.",
+       "Queries with a date filter only read the matching partitions (partition pruning).",
+       "Deleting old data becomes dropping a whole partition: instant.",
+       "Queries without the partition key still have to check every partition."
+      ],
+      "terms": [
+       {
+        "term": "Partition",
+        "means": "A child table holding one slice of the rows."
+       },
+       {
+        "term": "Partition key",
+        "means": "The column that decides the partition, often a date."
+       },
+       {
+        "term": "Pruning",
+        "means": "Skipping partitions that can't match the query."
+       },
+       {
+        "term": "Range / list / hash",
+        "means": "Ways to split: by ranges, lists of values, or hash."
+       }
+      ],
+      "mixup": {
+       "myth": "Partitioning always makes queries faster.",
+       "truth": "It helps queries that filter on the partition key and makes retention cheap. Queries without the key can be slower, because they touch every partition."
+      }
+     },
+     "advanced": {
+      "tradeoffs": [
+       "Partitioning speeds retention and key-filtered queries but adds planning overhead with many partitions.",
+       "Unique constraints must include the partition key.",
+       "Too many tiny partitions hurt; aim for partitions of meaningful size (GBs, not MBs)."
+      ],
+      "numbers": [
+       "Dropping a month's partition takes milliseconds; DELETE of the same rows could take hours and bloat the table.",
+       "A few dozen to a few hundred partitions is comfortable; thousands slow planning.",
+       "pg_partman can create future partitions and drop old ones automatically."
+      ],
+      "story": {
+       "title": "The nightly DELETE that never finished",
+       "broke": "A logs table deleted rows older than 90 days every night. As traffic grew, the DELETE ran 9 hours, bloated the table and caused replication lag.",
+       "found": "Monitoring showed the job overlapping the morning peak.",
+       "fixed": "The table was rebuilt partitioned by day; retention now drops one partition per day in milliseconds."
+      },
+      "interview": [
+       {
+        "q": "When would you partition a table?",
+        "a": "When it's large and time-based with retention needs, when most queries filter on one key (date, tenant), or when maintenance (vacuum, index builds) per table becomes too slow. Not just because it's big.",
+        "followUp": "What key would you use for an orders table?"
+       },
+       {
+        "q": "What are the gotchas of PostgreSQL partitioning?",
+        "a": "Unique keys must include the partition key, queries must filter on it to prune, too many partitions slow planning, and moving rows between partitions on update is costlier.",
+        "followUp": "How do you handle a global unique order id?"
+       }
+      ],
+      "quiz": [
+       {
+        "q": "You must delete data older than 1 year every month from a 3-billion-row table. Best design?",
+        "right": "Partition by month and drop the oldest partition",
+        "wrong": [
+         "A big DELETE every month",
+         "TRUNCATE the whole table",
+         "Add an index on created_at only"
+        ],
+        "why": "Dropping a partition is instant and leaves no bloat."
+       },
+       {
+        "q": "A partitioned table is slow for WHERE customer_id = ? (partitioned by month). Why?",
+        "right": "Every monthly partition must be searched",
+        "wrong": [
+         "Partitioning disables indexes",
+         "customer_id is too long",
+         "The table isn't analysed"
+        ],
+        "why": "Without the partition key, pruning can't skip anything."
+       }
+      ]
+     }
     },
     {
      "id": "sql-sharding",
@@ -1184,7 +3382,8 @@
         "A random UUID per row",
         "The status column"
        ],
-       "why": "Keeps each tenant's data and queries on one shard."
+       "why": "Keeps each tenant's data and queries on one shard.",
+       "hint": "In a B2B app, nearly every query already filters by this."
       },
       {
        "q": "Why are cross-shard transactions hard?",
@@ -1194,10 +3393,94 @@
         "Indexes don't work",
         "They're always read-only"
        ],
-       "why": "Every participant must agree to commit."
+       "why": "Every participant must agree to commit.",
+       "hint": "One commit must succeed or fail on several servers at once."
       }
      ],
-     "lang": "sql"
+     "lang": "sql",
+     "beginner": {
+      "steps": [
+       "One database can no longer handle all the writes or all the data.",
+       "Sharding spreads rows across several databases by a key, like tenant_id.",
+       "The app (or a router) sends each query to the shard holding that key.",
+       "Queries within one tenant stay on one shard: fast and simple.",
+       "Queries across tenants, and transactions spanning shards, get much harder."
+      ],
+      "terms": [
+       {
+        "term": "Shard",
+        "means": "One of several databases holding part of the data."
+       },
+       {
+        "term": "Shard key",
+        "means": "The column that decides the shard."
+       },
+       {
+        "term": "Router",
+        "means": "The layer that sends queries to the right shard."
+       },
+       {
+        "term": "Distributed SQL",
+        "means": "Databases that shard automatically (CockroachDB, YugabyteDB, Citus, Spanner)."
+       }
+      ],
+      "mixup": {
+       "myth": "Sharding is the first step when a database gets slow.",
+       "truth": "It's usually the last. Indexes, query fixes, caching, bigger machines, read replicas and partitioning go a long way before you need the complexity of shards."
+      }
+     },
+     "advanced": {
+      "tradeoffs": [
+       "Sharding by tenant keeps most queries local, but huge tenants can overload one shard.",
+       "Distributed SQL automates sharding and transactions at the cost of latency and new operational knowledge.",
+       "Resharding (moving data between shards) is hard; plan with many logical shards."
+      ],
+      "numbers": [
+       "Teams often shard only past roughly 10+ TB or very high write rates per database.",
+       "Cross-shard joins may turn into fan-out queries to every shard.",
+       "Cross-shard transactions with 2PC add round trips and failure modes."
+      ],
+      "story": {
+       "title": "The tenant that outgrew its shard",
+       "broke": "A SaaS app sharded by tenant. One enterprise customer grew to 40% of all traffic and saturated its shard, slowing every other tenant on it.",
+       "found": "Per-shard metrics showed one shard at 100% while others idled.",
+       "fixed": "They moved the big tenant to a dedicated shard (tenant-to-shard mapping table) and added per-tenant rate limits."
+      },
+      "interview": [
+       {
+        "q": "How would you shard a multi-tenant SaaS database?",
+        "a": "Shard by tenant_id with a mapping table (tenant → shard) so tenants can move, many logical shards per physical database, all queries scoped by tenant, and global data (plans, users) in a separate small database.",
+        "followUp": "How do you run a report across all tenants?"
+       },
+       {
+        "q": "Sharding yourself vs distributed SQL?",
+        "a": "DIY sharding gives control and uses familiar PostgreSQL but puts routing and cross-shard logic in your app. Distributed SQL (Citus, CockroachDB, Spanner) handles it but brings different performance and operational characteristics.",
+        "followUp": "What would you pick for a team of five?"
+       }
+      ],
+      "quiz": [
+       {
+        "q": "A B2B app's queries almost always include tenant_id. Good shard key?",
+        "right": "tenant_id",
+        "wrong": [
+         "created_at",
+         "A random UUID per row",
+         "The user's country"
+        ],
+        "why": "It keeps each tenant's queries on one shard."
+       },
+       {
+        "q": "After sharding, one shard is overloaded by a single huge customer. Fix?",
+        "right": "Move that customer to its own shard via the mapping table",
+        "wrong": [
+         "Add an index on tenant_id",
+         "Drop the shard key",
+         "Merge all shards back"
+        ],
+        "why": "A tenant-to-shard mapping lets you isolate big tenants."
+       }
+      ]
+     }
     },
     {
      "id": "sql-migrations",
@@ -1226,7 +3509,8 @@
         "It deletes the data",
         "It disables indexes"
        ],
-       "why": "Use add, dual-write, backfill, switch, drop."
+       "why": "Use add, dual-write, backfill, switch, drop.",
+       "hint": "Old and new versions run side by side during the deploy."
       },
       {
        "q": "How do you add an index to a busy table without blocking writes?",
@@ -1236,10 +3520,94 @@
         "VACUUM FULL",
         "Restart in single-user mode"
        ],
-       "why": "It takes longer but allows writes throughout."
+       "why": "It takes longer but allows writes throughout.",
+       "hint": "There's an index build that doesn't take a write lock."
       }
      ],
-     "lang": "sql"
+     "lang": "sql",
+     "beginner": {
+      "steps": [
+       "During a deploy, old and new app versions run at the same time.",
+       "So every schema change must work with both versions.",
+       "Expand: add the new column or table first, without removing anything.",
+       "Migrate: backfill data in small batches and deploy code that uses the new column.",
+       "Contract: only when nothing uses the old column, remove it in a later release."
+      ],
+      "terms": [
+       {
+        "term": "Migration",
+        "means": "A scripted change to the database schema."
+       },
+       {
+        "term": "Expand and contract",
+        "means": "Add new, move over, then remove old."
+       },
+       {
+        "term": "Backfill",
+        "means": "Filling a new column for existing rows."
+       },
+       {
+        "term": "CONCURRENTLY",
+        "means": "Building an index without blocking writes."
+       }
+      ],
+      "mixup": {
+       "myth": "Migrations are safe if they run quickly on my laptop.",
+       "truth": "On a busy production table, some changes take locks that queue behind long queries and block all traffic. Use lock timeouts, concurrent index builds and small batches."
+      }
+     },
+     "advanced": {
+      "tradeoffs": [
+       "Expand-and-contract is safe but takes several releases.",
+       "CREATE INDEX CONCURRENTLY doesn't block writes but is slower and can leave an invalid index if it fails.",
+       "Tools like gh-ost/pg-online-schema-change help big rewrites but add complexity."
+      ],
+      "numbers": [
+       "Set lock_timeout (e.g. 2–5 s) in migrations so a blocked ALTER fails instead of queuing traffic behind it.",
+       "Adding a column with a constant default is instant in PostgreSQL 11+.",
+       "Backfill in batches of ~1,000–10,000 rows with pauses to limit lock time and replication lag."
+      ],
+      "story": {
+       "title": "A one-line migration took the site down",
+       "broke": "An ALTER TABLE on orders waited for an exclusive lock behind a long report query. Every new query on orders queued behind the ALTER, and the site went down for 6 minutes.",
+       "found": "pg_locks showed a long queue of requests waiting on the migration's lock.",
+       "fixed": "Migrations now set lock_timeout = 3s and retry, big changes use expand-and-contract, and indexes are built CONCURRENTLY."
+      },
+      "interview": [
+       {
+        "q": "How do you rename a column with zero downtime?",
+        "a": "Add the new column, write to both (or use a trigger), backfill in batches, switch reads to the new column, stop writing the old one, then drop it in a later release.",
+        "followUp": "How do you handle the trigger during backfill?"
+       },
+       {
+        "q": "What migrations are dangerous on a large busy table?",
+        "a": "Adding a column with a volatile default, changing a column type, adding a NOT NULL or foreign key without NOT VALID, creating an index without CONCURRENTLY, and anything taking an ACCESS EXCLUSIVE lock while long queries run.",
+        "followUp": "How would you change int to bigint on a huge table?"
+       }
+      ],
+      "quiz": [
+       {
+        "q": "You need an index on a 500M-row table that's written all day. How?",
+        "right": "CREATE INDEX CONCURRENTLY",
+        "wrong": [
+         "CREATE INDEX during peak hours",
+         "Lock the table and build it",
+         "Drop and recreate the table"
+        ],
+        "why": "The concurrent build avoids blocking writes."
+       },
+       {
+        "q": "An ALTER TABLE waits for a lock and all queries queue behind it. What prevents this?",
+        "right": "A short lock_timeout on the migration, then retry",
+        "wrong": [
+         "A longer statement timeout",
+         "Running it twice",
+         "Disabling autovacuum"
+        ],
+        "why": "Failing fast stops the migration from blocking everyone."
+       }
+      ]
+     }
     },
     {
      "id": "sql-jsonb",
@@ -1268,7 +3636,8 @@
         "?|",
         "||"
        ],
-       "why": "Containment works well with a GIN index."
+       "why": "Containment works well with a GIN index.",
+       "hint": "An operator that means 'this document includes that one'."
       },
       {
        "q": "When should a JSON field become a real column?",
@@ -1278,10 +3647,94 @@
         "Only for numbers",
         "Only when the JSON is large"
        ],
-       "why": "Generated columns make the promotion easy."
+       "why": "Generated columns make the promotion easy.",
+       "hint": "Think about constraints, types and frequent filters."
       }
      ],
-     "lang": "sql"
+     "lang": "sql",
+     "beginner": {
+      "steps": [
+       "jsonb stores a JSON document in a column, in a binary form that's fast to query.",
+       "Read fields with -> (JSON) and ->> (text): attrs->>'color'.",
+       "Check containment with @>: attrs @> '{\"color\":\"blue\"}'.",
+       "A GIN index makes those searches fast across millions of rows.",
+       "Keep core, frequently queried fields as real columns; use jsonb for flexible extras."
+      ],
+      "terms": [
+       {
+        "term": "jsonb",
+        "means": "PostgreSQL's binary JSON type."
+       },
+       {
+        "term": "->> operator",
+        "means": "Get a field as text."
+       },
+       {
+        "term": "@> operator",
+        "means": "Contains: does this document include that one?"
+       },
+       {
+        "term": "GIN index",
+        "means": "Index type that speeds up jsonb searches."
+       }
+      ],
+      "mixup": {
+       "myth": "jsonb means I don't need a schema any more.",
+       "truth": "The schema moves into your code, where the database can't check it. Fields that are always present, queried or constrained belong in columns with types and constraints."
+      }
+     },
+     "advanced": {
+      "tradeoffs": [
+       "jsonb is flexible and fast to develop with, but skips type checks and constraints.",
+       "GIN indexes speed containment queries but are big and slow down writes.",
+       "Updating one key rewrites the whole document (a new row version)."
+      ],
+      "numbers": [
+       "jsonb_path_ops GIN indexes are smaller and faster for @> than the default jsonb_ops.",
+       "Large documents (>2 KB) are TOASTed; reading one field still decompresses the value.",
+       "An expression index on (attrs->>'sku') behaves like a normal column index."
+      ],
+      "story": {
+       "title": "Filtering on a JSON field that should have been a column",
+       "broke": "Orders stored status inside a jsonb 'data' column. Status filters scanned and parsed millions of documents, and a typo 'shiped' slipped in with no constraint to catch it.",
+       "found": "Slow query logs were dominated by data->>'status' filters.",
+       "fixed": "status became a real column with a CHECK and an index, populated by a backfill; jsonb kept only optional extras."
+      },
+      "interview": [
+       {
+        "q": "When do you use jsonb vs columns?",
+        "a": "Columns for core, always-present, queried, joined or constrained fields; jsonb for sparse or varying attributes, raw payloads and settings. Promote a field to a column when it becomes important.",
+        "followUp": "How do you migrate a jsonb field to a column safely?"
+       },
+       {
+        "q": "How do you index jsonb queries?",
+        "a": "GIN (jsonb_path_ops) for containment (@>) across keys; expression B-tree indexes for specific extracted fields used in equality, range or sorting.",
+        "followUp": "Which would you use for WHERE attrs->>'price' > 100?"
+       }
+      ],
+      "quiz": [
+       {
+        "q": "You often query WHERE attrs->>'brand' = 'Nike'. Most targeted index?",
+        "right": "An expression index on (attrs->>'brand')",
+        "wrong": [
+         "A B-tree on the whole attrs column",
+         "A BRIN index",
+         "No index; jsonb can't be indexed"
+        ],
+        "why": "An expression index works like a column index for that field."
+       },
+       {
+        "q": "A jsonb field is in every row and needs a CHECK constraint. What should it become?",
+        "right": "A real column",
+        "wrong": [
+         "A bigger jsonb document",
+         "A GIN index",
+         "A separate JSON file"
+        ],
+        "why": "Always-present, constrained data belongs in a typed column."
+       }
+      ]
+     }
     }
    ]
   }

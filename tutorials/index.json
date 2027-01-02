@@ -1,6 +1,6 @@
 {
  "format": 1,
- "version": 6,
+ "version": 9,
  "tracks": [
   {
    "id": "java",
@@ -41,7 +41,7 @@
    ],
    "blurb": "HTTP from the wire up, designing clean endpoints, and making APIs safe, fast and easy to evolve.",
    "file": "tutorials/api.json",
-   "version": 1,
+   "version": 2,
    "topics": 22
   },
   {
@@ -55,7 +55,7 @@
    ],
    "blurb": "Query and design relational data, then see how PostgreSQL stores, indexes, locks and scales it.",
    "file": "tutorials/sql.json",
-   "version": 1,
+   "version": 2,
    "topics": 29
   },
   {
@@ -96,7 +96,7 @@
    ],
    "blurb": "The in-memory data store behind caches, sessions, rate limits and leaderboards, and the caching patterns that keep data fresh.",
    "file": "tutorials/redis.json",
-   "version": 1,
+   "version": 2,
    "topics": 20
   },
   {
@@ -124,7 +124,7 @@
    ],
    "blurb": "Event streaming from topics and partitions to delivery guarantees, consumer groups, Kafka Streams and running clusters.",
    "file": "tutorials/kafka.json",
-   "version": 1,
+   "version": 2,
    "topics": 18
   },
   {
@@ -138,7 +138,7 @@
    ],
    "blurb": "When to split a system, how services talk, keep data consistent without distributed transactions, and survive failures.",
    "file": "tutorials/micro.json",
-   "version": 1,
+   "version": 2,
    "topics": 18
   },
   {
@@ -264,7 +264,7 @@
    ],
    "blurb": "Think like an architect: requirements and estimates, scaling, caching, partitioning, consistency trade-offs, and classic designs step by step.",
    "file": "tutorials/sysdesign.json",
-   "version": 1,
+   "version": 2,
    "topics": 15
   },
   {

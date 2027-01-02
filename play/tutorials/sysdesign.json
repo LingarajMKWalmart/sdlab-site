@@ -1,6 +1,6 @@
 {
  "format": 1,
- "version": 2,
+ "version": 3,
  "chapters": [
   {
    "id": "sd-approach",
@@ -58,7 +58,7 @@
        "Ask how big and how good: how many users, how fast, how often may it be down, can data ever be lost.",
        "Do quick maths: requests per second, storage per year, read vs write ratio.",
        "Draw the simplest design that works: client → API → one database.",
-       "Find what breaks first at your numbers (usually the database or a hot read) and fix only that.",
+       "Find what breaks first at your numbers (usually the database or a hot read), fix only that, then measure again before adding anything else.",
        "Say the trade-offs out loud: what you chose, what you gave up, and what you'd change at 10× the size."
       ],
       "terms": [
@@ -89,7 +89,8 @@
        "Spending 5 minutes on requirements saves 30 minutes designing the wrong system; in interviews it's also what's scored first.",
        "Designing for 100× today's load costs money and speed now; design for ~10× and write down what changes beyond that.",
        "Strong consistency everywhere is simple to reason about but costs latency and availability; decide per data type (money vs likes).",
-       "Every new component (queue, cache, search index) adds an on-call surface; prefer fewer, well-understood parts."
+       "Every new component (queue, cache, search index) adds an on-call surface; prefer fewer, well-understood parts, and managed services over home-built ones.",
+       "Add one mechanism at a time and re-measure; two changes at once hide which one helped."
       ],
       "numbers": [
        "1 day ≈ 86,400 s, so 1M requests/day ≈ 12 requests/s on average; peaks are often 3–10× the average.",
@@ -334,6 +335,10 @@
        {
         "term": "Error budget",
         "means": "How much failure the SLO allows, e.g. 0.1% of requests a month."
+       },
+       {
+        "term": "Burn rate",
+        "means": "How fast you are spending the error budget; 1× uses it up exactly over the month."
        }
       ],
       "mixup": {
@@ -345,6 +350,7 @@
       "tradeoffs": [
        "Each extra nine of availability roughly multiplies cost and complexity: multi-zone for 99.9–99.95%, multi-region for 99.99%+.",
        "Synchronous replication gives durability but adds write latency; async is faster but can lose the last second of writes on failover.",
+       "Alert on error-budget burn rate (how fast you are using up the allowed failures), paging for fast burns and ticketing slow ones, instead of alerting on every blip.",
        "Tight latency SLOs push you to caches and precomputation, which trade freshness for speed."
       ],
       "numbers": [
@@ -482,7 +488,8 @@
       "tradeoffs": [
        "Stateless app servers scale and fail over trivially; stateful parts (databases) are where scaling gets hard.",
        "Sticky sessions avoid a shared session store but break even load spreading and lose sessions on restarts.",
-       "Scaling up a database buys time without code changes; scaling it out (replicas, shards) changes how the app reads and writes."
+       "Scaling up a database buys time without code changes; scaling it out (replicas, shards) changes how the app reads and writes.",
+       "Autoscaling more app replicas does nothing for a single-writer database or a hot key; find the real bottleneck first, and set resource requests so the autoscaler can work."
       ],
       "numbers": [
        "The biggest cloud machines reach hundreds of vCPUs and several TB of RAM, far more than most apps need.",
@@ -613,6 +620,7 @@
       ],
       "numbers": [
        "Managed cloud load balancers add roughly 1–5 ms per request.",
+       "Some managed balancers (e.g. AWS ALB) fail open: if every target is unhealthy, they send traffic to all of them anyway.",
        "Typical health checks: every 5–10 s, 2–3 failures to mark unhealthy, so 10–30 s to drain a dead server.",
        "With consistent hashing and N nodes, adding one node moves about 1/(N+1) of keys."
       ],
@@ -719,6 +727,10 @@
         "means": "Time to live: how long a cached copy is kept before it expires."
        },
        {
+        "term": "Penetration / avalanche",
+        "means": "Requests for keys that never exist, bypassing the cache / many keys expiring at once."
+       },
+       {
         "term": "Invalidation",
         "means": "Removing or updating a cached copy when the source changes."
        },
@@ -736,7 +748,8 @@
       "tradeoffs": [
        "Longer TTLs raise the hit rate but serve staler data; short TTLs plus explicit invalidation balance both.",
        "Caching per user saves work for that user only; caching shared data (product pages) has far higher hit rates.",
-       "An in-process cache is fastest (no network) but each server has its own copy and they disagree; a shared Redis is consistent across servers."
+       "An in-process cache is fastest (no network) but each server has its own copy and they disagree; a shared Redis is consistent across servers.",
+       "Cache misses for ids that don't exist (penetration) go straight to the database every time; cache the 'not found' briefly or check a Bloom filter."
       ],
       "numbers": [
        "Redis GET ≈ 0.2–1 ms on the same network; a database query typically 2–20 ms.",
@@ -1246,6 +1259,10 @@
        {
         "term": "Eventual consistency",
         "means": "Copies will agree once updates stop flowing."
+       },
+       {
+        "term": "Session consistency",
+        "means": "A user always sees their own writes and never goes back in time, even if others see older data."
        }
       ],
       "mixup": {

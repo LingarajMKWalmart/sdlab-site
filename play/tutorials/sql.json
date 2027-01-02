@@ -1,6 +1,6 @@
 {
  "format": 1,
- "version": 2,
+ "version": 3,
  "chapters": [
   {
    "id": "sql-queries",
@@ -87,7 +87,8 @@
       "tradeoffs": [
        "Foreign keys protect integrity but add a check on every insert and make bulk loads slower.",
        "Natural keys (email) are meaningful but can change; surrogate keys (id) are stable but meaningless.",
-       "Cascading deletes are convenient but can remove far more than intended."
+       "Cascading deletes are convenient but can remove far more than intended; choose every ON DELETE rule on purpose instead of taking the default.",
+       "Don't use a changeable business value (email, slug) as the primary key; every referencing row would have to change with it."
       ],
       "numbers": [
        "A primary-key lookup on a well-cached table takes well under a millisecond.",
@@ -747,7 +748,7 @@
        },
        {
         "q": "When would you denormalise?",
-        "a": "When a read path is hot and joins or aggregates are too slow: cached counts, a customer name on orders for search, a read model. Keep a clear owner of truth and a way to rebuild copies.",
+        "a": "Only when a read is measured slow and the join is the proven bottleneck: cached counts, a customer name on orders for search, a read model. Write down each copy's invalidation rule (which event refreshes it, how stale it may be) and keep a way to rebuild it.",
         "followUp": "How do you keep a denormalised count correct?"
        }
       ],
@@ -979,10 +980,12 @@
       "tradeoffs": [
        "numeric is exact but slower than integers; integer minor units are fast and exact but need formatting.",
        "Enums are compact and validated but awkward to change; a text column with CHECK or a lookup table is easier to evolve.",
+       "Never use an enum for values you don't control, like a payment provider's status codes: a new value becomes a failed insert.",
        "text vs varchar(n): in PostgreSQL they perform the same; use a CHECK if you need a length limit."
       ],
       "numbers": [
-       "bigint 8 bytes, int 4, uuid 16, timestamptz 8.",
+       "bigint 8 bytes, int 4, uuid 16, timestamptz 8 (same size as timestamp, so the right type costs nothing).",
+       "now() returns the start of the current transaction, so every call inside one transaction gives the same time.",
        "0.1 + 0.2 in double precision = 0.30000000000000004.",
        "Choosing smaller types matters at billions of rows: each byte per row is GBs."
       ],
@@ -1492,6 +1495,7 @@
      "advanced": {
       "tradeoffs": [
        "Views simplify and hide complexity (and can restrict columns for security) with no storage cost.",
+       "A view over a row-level-security table runs as the view owner unless created WITH (security_invoker = true), which can bypass the policy.",
        "Materialized views make heavy reports fast but are stale between refreshes and refresh cost grows with data.",
        "For frequently changing data, an incrementally updated summary table may beat full refreshes."
       ],
@@ -3051,7 +3055,7 @@
      "advanced": {
       "tradeoffs": [
        "App-side pools are simple but multiply across instances; PgBouncer caps the total but adds a hop.",
-       "Transaction pooling scales furthest but breaks session features (SET, advisory locks, some prepared statements).",
+       "Transaction pooling scales furthest but breaks session features (SET, advisory locks, some prepared statements); per-request settings such as a tenant id must use SET LOCAL inside a transaction, or they leak to the next client.",
        "Serverless apps (Lambda) especially need a proxy (RDS Proxy) or they open a connection per invocation."
       ],
       "numbers": [
@@ -3559,11 +3563,14 @@
      "advanced": {
       "tradeoffs": [
        "Expand-and-contract is safe but takes several releases.",
+       "Never edit a migration that already ran in production; write a new one that fixes it, or staging and production will disagree about the schema.",
+       "Back up and test the rollback before a destructive migration, not only the migration itself.",
        "CREATE INDEX CONCURRENTLY doesn't block writes but is slower and can leave an invalid index if it fails.",
        "Tools like gh-ost/pg-online-schema-change help big rewrites but add complexity."
       ],
       "numbers": [
        "Set lock_timeout (e.g. 2–5 s) in migrations so a blocked ALTER fails instead of queuing traffic behind it.",
+       "CREATE INDEX CONCURRENTLY scans the table twice and takes longer; only one concurrent index build can run on a table at a time.",
        "Adding a column with a constant default is instant in PostgreSQL 11+.",
        "Backfill in batches of ~1,000–10,000 rows with pauses to limit lock time and replication lag."
       ],
@@ -3679,8 +3686,8 @@
        }
       ],
       "mixup": {
-       "myth": "jsonb means I don't need a schema any more.",
-       "truth": "The schema moves into your code, where the database can't check it. Fields that are always present, queried or constrained belong in columns with types and constraints."
+       "myth": "jsonb means I don't need a schema any more, or migrations.",
+       "truth": "The schema moves into your code, untyped and different in every service that reads it. Fields that are always present, queried or constrained belong in columns; a migration you avoid doesn't disappear."
       }
      },
      "advanced": {

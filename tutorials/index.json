@@ -1,6 +1,6 @@
 {
  "format": 1,
- "version": 9,
+ "version": 10,
  "tracks": [
   {
    "id": "java",
@@ -55,7 +55,7 @@
    ],
    "blurb": "Query and design relational data, then see how PostgreSQL stores, indexes, locks and scales it.",
    "file": "tutorials/sql.json",
-   "version": 2,
+   "version": 3,
    "topics": 29
   },
   {
@@ -264,7 +264,7 @@
    ],
    "blurb": "Think like an architect: requirements and estimates, scaling, caching, partitioning, consistency trade-offs, and classic designs step by step.",
    "file": "tutorials/sysdesign.json",
-   "version": 2,
+   "version": 3,
    "topics": 15
   },
   {

@@ -1,6 +1,6 @@
 {
  "format": 1,
- "version": 12,
+ "version": 13,
  "tracks": [
   {
    "id": "java",
@@ -13,7 +13,7 @@
    ],
    "blurb": "The language from first program to JVM internals, concurrency, performance and production.",
    "file": "java_tutorial.json",
-   "version": 1,
+   "version": 2,
    "topics": 84
   },
   {

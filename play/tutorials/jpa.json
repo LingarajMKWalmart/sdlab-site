@@ -1,6 +1,6 @@
 {
  "format": 1,
- "version": 1,
+ "version": 2,
  "chapters": [
   {
    "id": "jpa-entities",
@@ -36,7 +36,8 @@
         "A database",
         "A Spring module"
        ],
-       "why": "JPA defines the API; Hibernate implements it."
+       "why": "JPA defines the API; Hibernate implements it.",
+       "hint": "One is a specification, the other implements it."
       },
       {
        "q": "Best ddl-auto setting for production?",
@@ -46,10 +47,93 @@
         "create-drop",
         "create"
        ],
-       "why": "Generated DDL can't do safe, reviewed, zero-downtime changes."
+       "why": "Generated DDL can't do safe, reviewed, zero-downtime changes.",
+       "hint": "Production schemas should change only through reviewed migrations."
       }
      ],
-     "lang": "yaml"
+     "lang": "yaml",
+     "beginner": {
+      "steps": [
+       "Your code uses objects (Order, Customer); the database uses tables and rows.",
+       "An ORM maps between them, so you save and load objects instead of writing every SQL statement.",
+       "JPA is the Java standard for this; Hibernate is the most common implementation.",
+       "Spring Data JPA adds repositories that generate common queries for you.",
+       "Use migrations (Flyway, Liquibase) to manage the schema; let Hibernate only validate it."
+      ],
+      "terms": [
+       {
+        "term": "ORM",
+        "means": "Object-relational mapping: objects ↔ tables."
+       },
+       {
+        "term": "JPA",
+        "means": "The Java specification for ORM."
+       },
+       {
+        "term": "Hibernate",
+        "means": "The most used JPA implementation."
+       },
+       {
+        "term": "ddl-auto",
+        "means": "Whether Hibernate creates or changes tables itself."
+       }
+      ],
+      "mixup": {
+       "myth": "With JPA you don't need to know SQL.",
+       "truth": "JPA writes SQL for you, but you still own its performance and correctness. Read the generated SQL (N+1 queries, missing indexes, huge joins), or the ORM will surprise you in production."
+      }
+     },
+     "advanced": {
+      "tradeoffs": [
+       "JPA saves a lot of code for CRUD-heavy domains but adds a persistence context with its own rules.",
+       "ddl-auto=update is convenient locally but unsafe in production: it can't do data migrations or safe renames.",
+       "For reporting and bulk work, plain SQL (JdbcClient, jOOQ) is often clearer and faster."
+      ],
+      "numbers": [
+       "Turn on SQL logging (or a datasource proxy) in development to see every statement.",
+       "spring.jpa.hibernate.ddl-auto=validate makes startup fail if entities and schema disagree."
+      ],
+      "story": {
+       "title": "ddl-auto dropped a column",
+       "broke": "A service ran with ddl-auto=update in staging, then someone pointed it at production with create-drop in a test profile by mistake. Tables were recreated and data was lost.",
+       "found": "The production tables were suddenly empty after a deploy.",
+       "fixed": "Production now uses validate, schema changes go through Flyway migrations in review, and the app's database user can't run DDL."
+      },
+      "interview": [
+       {
+        "q": "What is the relationship between JPA, Hibernate and Spring Data JPA?",
+        "a": "JPA is the specification (annotations, EntityManager), Hibernate implements it, and Spring Data JPA builds repositories and query derivation on top of the EntityManager.",
+        "followUp": "When would you use Spring Data JDBC instead?"
+       },
+       {
+        "q": "How should the schema be managed with JPA?",
+        "a": "With versioned migrations (Flyway/Liquibase) reviewed like code, ddl-auto=validate (or none) in production, and expand-and-contract for changes running alongside old app versions.",
+        "followUp": "Why never edit an applied migration?"
+       }
+      ],
+      "quiz": [
+       {
+        "q": "Which ddl-auto setting is right for production?",
+        "right": "validate (or none), with migrations changing the schema",
+        "wrong": [
+         "update",
+         "create-drop",
+         "create"
+        ],
+        "why": "Only reviewed migrations should change a production schema."
+       },
+       {
+        "q": "A page is slow and you use JPA. First thing to look at?",
+        "right": "The SQL statements it actually runs",
+        "wrong": [
+         "The entity class names",
+         "The number of annotations",
+         "The JVM version"
+        ],
+        "why": "Performance problems show up in generated SQL."
+       }
+      ]
+     }
     },
     {
      "id": "jpa-entity",
@@ -78,7 +162,8 @@
         "It can't be indexed",
         "It's not supported by PostgreSQL"
        ],
-       "why": "STRING stores the name."
+       "why": "STRING stores the name.",
+       "hint": "What happens to stored numbers if someone inserts a new constant in the middle?"
       },
       {
        "q": "Which id strategy disables JDBC insert batching in Hibernate?",
@@ -88,9 +173,92 @@
         "Assigned UUID",
         "TABLE with pooled optimiser"
        ],
-       "why": "The id is known only after each insert executes."
+       "why": "The id is known only after each insert executes.",
+       "hint": "One strategy needs the insert to run before the id is known."
       }
-     ]
+     ],
+     "beginner": {
+      "steps": [
+       "Annotate a class with @Entity; each object maps to a row.",
+       "Mark the primary key with @Id and choose how it's generated.",
+       "Each field maps to a column; use @Column for names and limits.",
+       "Store enums with @Enumerated(EnumType.STRING), not ORDINAL.",
+       "Prefer SEQUENCE (or UUIDs) over IDENTITY ids if you want batch inserts."
+      ],
+      "terms": [
+       {
+        "term": "@Entity",
+        "means": "A class whose objects are stored as rows."
+       },
+       {
+        "term": "@Id",
+        "means": "The primary key field."
+       },
+       {
+        "term": "GenerationType",
+        "means": "How ids are created: IDENTITY, SEQUENCE, UUID."
+       },
+       {
+        "term": "EnumType.STRING",
+        "means": "Store enum values by name, not position."
+       }
+      ],
+      "mixup": {
+       "myth": "EnumType.ORDINAL is fine and saves space.",
+       "truth": "ORDINAL stores the position (0, 1, 2). Adding or reordering enum constants silently changes the meaning of every stored row. STRING stores the name, which survives reordering."
+      }
+     },
+     "advanced": {
+      "tradeoffs": [
+       "IDENTITY is simple but prevents JDBC insert batching; SEQUENCE with allocationSize allows batching.",
+       "UUIDs allow ids before insert and merge well across systems; prefer time-ordered UUIDv7 for index health.",
+       "Protected no-arg constructors and controlled setters keep entities valid."
+      ],
+      "numbers": [
+       "Hibernate's default sequence allocationSize is 50: one sequence call per 50 ids.",
+       "An enum stored as STRING costs a few bytes more per row than a number, almost always worth it."
+      ],
+      "story": {
+       "title": "Cancelled orders became shipped",
+       "broke": "Order status used EnumType.ORDINAL. A developer added AWAITING_PAYMENT at the start of the enum; every stored status shifted by one and thousands of orders showed the wrong state.",
+       "found": "Support noticed cancelled orders displayed as shipped right after a deploy.",
+       "fixed": "Statuses were migrated to STRING with a data migration, and a CHECK constraint lists allowed values."
+      },
+      "interview": [
+       {
+        "q": "Which id generation strategy would you use and why?",
+        "a": "SEQUENCE with a sensible allocationSize for PostgreSQL (batch-friendly, fast), or time-ordered UUIDs when ids must be created before insert or across systems. Avoid IDENTITY if you need batch inserts.",
+        "followUp": "What does allocationSize do?"
+       },
+       {
+        "q": "How do you map an enum safely?",
+        "a": "EnumType.STRING (or an AttributeConverter to stable codes), plus a database CHECK or lookup table, and never reuse names for different meanings.",
+        "followUp": "What if the values come from an external provider?"
+       }
+      ],
+      "quiz": [
+       {
+        "q": "A new constant is added at the top of an ORDINAL enum. What happens to existing rows?",
+        "right": "They now map to different constants",
+        "wrong": [
+         "Nothing changes",
+         "Hibernate migrates them",
+         "Startup fails"
+        ],
+        "why": "Stored positions keep their numbers but the meanings shift."
+       },
+       {
+        "q": "Inserting 10,000 entities is slow with IDENTITY ids. Why?",
+        "right": "Hibernate must run each insert to get its id, so it can't batch",
+        "wrong": [
+         "IDENTITY ids are too long",
+         "The database lacks indexes",
+         "The entity has too many fields"
+        ],
+        "why": "SEQUENCE ids can be fetched in blocks, enabling batching."
+       }
+      ]
+     }
     },
     {
      "id": "jpa-repo",
@@ -119,7 +287,8 @@
         "Never; it returns empty",
         "At compile time"
        ],
-       "why": "Spring Data parses method names while creating the repository."
+       "why": "Spring Data parses method names while creating the repository.",
+       "hint": "Spring parses method names when the app starts."
       },
       {
        "q": "What does save() return for a detached entity?",
@@ -129,9 +298,92 @@
         "void",
         "null"
        ],
-       "why": "merge copies state into a managed instance."
+       "why": "merge copies state into a managed instance.",
+       "hint": "For a detached entity, save() merges and returns something new."
       }
-     ]
+     ],
+     "beginner": {
+      "steps": [
+       "Create an interface extending JpaRepository<Order, Long>.",
+       "You get save, findById, findAll, delete and paging for free.",
+       "Add methods like findByCustomerIdAndStatus(...) and Spring writes the query from the name.",
+       "For anything complex, write @Query with JPQL or SQL.",
+       "Keep business logic in services; repositories only load and store."
+      ],
+      "terms": [
+       {
+        "term": "Repository",
+        "means": "An interface for loading and saving one kind of entity."
+       },
+       {
+        "term": "Derived query",
+        "means": "A query generated from the method name."
+       },
+       {
+        "term": "@Query",
+        "means": "A query you write yourself."
+       },
+       {
+        "term": "save()",
+        "means": "Insert or merge an entity."
+       }
+      ],
+      "mixup": {
+       "myth": "findByEmail then insert if empty stops duplicate users.",
+       "truth": "Two requests can both find nothing and both insert. A preflight check can't settle a race; only a unique constraint in the database can, with the duplicate error handled."
+      }
+     },
+     "advanced": {
+      "tradeoffs": [
+       "Derived queries are quick for simple lookups; long names become unreadable, so switch to @Query.",
+       "Returning entities from every query is easy but loads more than needed; projections fit read screens.",
+       "Generic repositories for every table can hide bad access patterns."
+      ],
+      "numbers": [
+       "Derived query names are validated at startup, so typos fail fast.",
+       "findAll() without paging on a big table loads every row into memory."
+      ],
+      "story": {
+       "title": "The findAll that took down a node",
+       "broke": "An admin export called orderRepository.findAll() on a table that had grown to 12 million rows. The service ran out of memory.",
+       "found": "A heap dump was full of Order entities from a single request.",
+       "fixed": "The export now streams in pages (or uses a scrolling query with a fetch size) and writes to a file as it goes."
+      },
+      "interview": [
+       {
+        "q": "How do you prevent duplicate rows with Spring Data?",
+        "a": "A unique constraint in the database, then handle DataIntegrityViolationException (or use an upsert); a findBy check first is only a friendlier error message, not protection.",
+        "followUp": "How would you return a clean 409?"
+       },
+       {
+        "q": "When would you use @Query instead of derived queries?",
+        "a": "When the name would be long or unclear, when you need joins, fetch joins, projections, aggregates, or database-specific SQL.",
+        "followUp": "How do you test a custom query?"
+       }
+      ],
+      "quiz": [
+       {
+        "q": "Two sign-ups with the same email arrive together; both pass findByEmail. What prevents two rows?",
+        "right": "A unique constraint on email",
+        "wrong": [
+         "Calling findByEmail twice",
+         "@Transactional(readOnly = true)",
+         "A synchronized controller method"
+        ],
+        "why": "Only the database sees both inserts; synchronized doesn't work across instances."
+       },
+       {
+        "q": "findByStatusAndCreatedAtBetweenAndCustomerRegionNameOrderByTotalDesc is hard to read. Better?",
+        "right": "A named method with @Query",
+        "wrong": [
+         "An even longer name",
+         "findAll then filter in Java",
+         "A stored procedure for everything"
+        ],
+        "why": "Explicit queries are clearer for complex lookups."
+       }
+      ]
+     }
     }
    ]
   },
@@ -169,7 +421,8 @@
         "Both equally",
         "Whichever was changed last"
        ],
-       "why": "mappedBy marks the read-only inverse side."
+       "why": "mappedBy marks the read-only inverse side.",
+       "hint": "Which side holds the foreign key column?"
       },
       {
        "q": "When should a many-to-many link become its own entity?",
@@ -179,9 +432,92 @@
         "When there are over 100 rows",
         "When using PostgreSQL"
        ],
-       "why": "A join entity can hold extra columns."
+       "why": "A join entity can hold extra columns.",
+       "hint": "The link itself has information."
       }
-     ]
+     ],
+     "beginner": {
+      "steps": [
+       "An order belongs to one customer: @ManyToOne on Order.customer (the foreign key).",
+       "A customer has many orders: optionally @OneToMany(mappedBy = \"customer\") on Customer.",
+       "The side with the foreign key (@ManyToOne) is the owning side: changes there are saved.",
+       "The mappedBy side is only a mirror; keep both sides in sync with helper methods.",
+       "If a link carries data (quantity, role), make it its own entity instead of @ManyToMany."
+      ],
+      "terms": [
+       {
+        "term": "@ManyToOne",
+        "means": "Many rows point to one (the foreign key side)."
+       },
+       {
+        "term": "@OneToMany",
+        "means": "One has many; usually the inverse side."
+       },
+       {
+        "term": "Owning side",
+        "means": "The side JPA uses to write the foreign key."
+       },
+       {
+        "term": "mappedBy",
+        "means": "Marks the inverse side of a relationship."
+       }
+      ],
+      "mixup": {
+       "myth": "Adding an order to customer.getOrders() is enough to save the link.",
+       "truth": "The foreign key is written from the owning side. If you only update the mappedBy collection, the order's customer stays null. Set order.setCustomer(...) (ideally via a helper that updates both)."
+      }
+     },
+     "advanced": {
+      "tradeoffs": [
+       "Bidirectional mappings are convenient for navigation but must be kept in sync and can trigger big loads.",
+       "Large @OneToMany collections (thousands of children) are better queried than mapped.",
+       "@ManyToMany is fine for pure links; it gets painful once the link needs attributes."
+      ],
+      "numbers": [
+       "Prefer a @ManyToOne plus a query ('orders by customer, paged') over mapping a collection of 50,000 orders.",
+       "Index every foreign key column used in joins."
+      ],
+      "story": {
+       "title": "Orders without customers",
+       "broke": "Code added new orders to customer.getOrders() and saved the customer. Orders were inserted with customer_id = NULL.",
+       "found": "Reports showed thousands of orphaned orders.",
+       "fixed": "A helper customer.addOrder(o) sets both sides; customer_id became NOT NULL so the bug now fails loudly."
+      },
+      "interview": [
+       {
+        "q": "Explain owning vs inverse side.",
+        "a": "In a bidirectional relationship, the owning side (usually @ManyToOne, holding the foreign key) is what Hibernate writes; the mappedBy side is ignored for persistence. Both should be kept consistent in memory.",
+        "followUp": "What happens if only the inverse side is updated?"
+       },
+       {
+        "q": "When would you avoid mapping a @OneToMany at all?",
+        "a": "When the collection can be large or is only needed in paged, filtered form. Query it through a repository instead of loading it through the parent.",
+        "followUp": "How do you page a customer's orders?"
+       }
+      ],
+      "quiz": [
+       {
+        "q": "Students join courses and the link needs an enrolment date. Model?",
+        "right": "An Enrolment entity with @ManyToOne to each side",
+        "wrong": [
+         "@ManyToMany with a date field",
+         "A date list on Student",
+         "Two separate @ManyToMany mappings"
+        ],
+        "why": "Attributes on a link make it an entity."
+       },
+       {
+        "q": "Orders saved through customer.getOrders().add(o) get customer_id NULL. Why?",
+        "right": "Only the inverse side was updated",
+        "wrong": [
+         "Cascade is missing",
+         "The id strategy is wrong",
+         "The customer wasn't flushed"
+        ],
+        "why": "The foreign key comes from the owning side."
+       }
+      ]
+     }
     },
     {
      "id": "jpa-fetch",
@@ -210,7 +546,8 @@
         "None",
         "It depends on the database"
        ],
-       "why": "Set it to LAZY explicitly."
+       "why": "Set it to LAZY explicitly.",
+       "hint": "Single-valued associations and collections have different defaults."
       },
       {
        "q": "Proper fix for LazyInitializationException in a REST call?",
@@ -220,9 +557,92 @@
         "Enable lazy loading without transactions",
         "Catch and ignore it"
        ],
-       "why": "Load deliberately, per use case."
+       "why": "Load deliberately, per use case.",
+       "hint": "Load the data while the transaction is still open, shaped for the response."
       }
-     ]
+     ],
+     "beginner": {
+      "steps": [
+       "LAZY means a related object loads only when you touch it; EAGER loads it immediately.",
+       "Defaults: @ManyToOne and @OneToOne are EAGER; collections are LAZY.",
+       "Set everything to LAZY and load what each use case needs explicitly.",
+       "Touching a lazy field after the transaction ended throws LazyInitializationException.",
+       "Fix it by fetching the needed data in the query (fetch join, entity graph, or a DTO projection) inside the transaction."
+      ],
+      "terms": [
+       {
+        "term": "LAZY",
+        "means": "Load when first accessed."
+       },
+       {
+        "term": "EAGER",
+        "means": "Load together with the owner, always."
+       },
+       {
+        "term": "Fetch join",
+        "means": "JOIN FETCH in JPQL to load associations in the same query."
+       },
+       {
+        "term": "Entity graph",
+        "means": "A declared set of associations to load for a query."
+       }
+      ],
+      "mixup": {
+       "myth": "Switching to EAGER fixes LazyInitializationException for good.",
+       "truth": "EAGER loads those associations on every query, everywhere, often with extra queries (N+1) and huge joins. Fetch what each operation needs explicitly instead."
+      }
+     },
+     "advanced": {
+      "tradeoffs": [
+       "LAZY everywhere plus explicit fetch plans gives control, but you must think about each use case.",
+       "Fetch joins of collections multiply rows; fetch at most one collection per query.",
+       "Open-session-in-view hides lazy errors but moves queries into the view layer."
+      ],
+      "numbers": [
+       "A page listing 50 orders with EAGER customer and address can trigger 100+ extra queries.",
+       "Set @ManyToOne(fetch = LAZY) explicitly; the EAGER default is a common performance trap."
+      ],
+      "story": {
+       "title": "The eager fix that slowed everything",
+       "broke": "To stop a LazyInitializationException on one screen, a developer made Order.customer and Customer.addresses EAGER. Every order query in the system became several times slower.",
+       "found": "SQL logs showed order lists loading customers and all their addresses each time.",
+       "fixed": "Associations went back to LAZY; the screen uses a query with JOIN FETCH (or a DTO projection) for exactly what it shows."
+      },
+      "interview": [
+       {
+        "q": "How do you fix LazyInitializationException properly?",
+        "a": "Decide what the operation returns, then fetch it inside the transaction: JOIN FETCH or an entity graph for entities, or a DTO projection for read-only views. Don't switch to EAGER or rely on open-in-view.",
+        "followUp": "When is an entity graph better than a fetch join?"
+       },
+       {
+        "q": "Why make @ManyToOne LAZY explicitly?",
+        "a": "Its default is EAGER, which loads the parent on every query (often as N+1 selects). LAZY plus explicit fetching keeps each query's cost predictable.",
+        "followUp": "What about @OneToOne on the inverse side?"
+       }
+      ],
+      "quiz": [
+       {
+        "q": "A controller touches order.getCustomer() after the service returned and gets LazyInitializationException. Best fix?",
+        "right": "Fetch the customer in the service's query and return a DTO",
+        "wrong": [
+         "Make the association EAGER",
+         "Enable open-session-in-view",
+         "Catch and ignore the exception"
+        ],
+        "why": "Load what the response needs within the transaction."
+       },
+       {
+        "q": "Default fetch type of @OneToMany?",
+        "right": "LAZY",
+        "wrong": [
+         "EAGER",
+         "It depends on the database",
+         "There is no default"
+        ],
+        "why": "Collections are lazy by default; single-valued associations are eager."
+       }
+      ]
+     }
     },
     {
      "id": "jpa-cascade",
@@ -251,7 +671,8 @@
         "From an order to its customer",
         "On every association"
        ],
-       "why": "Only within one aggregate."
+       "why": "Only within one aggregate.",
+       "hint": "Think: which children live and die with the parent?"
       },
       {
        "q": "What does orphanRemoval do?",
@@ -261,9 +682,92 @@
         "Removes nulls from lists",
         "Cleans up old database rows nightly"
        ],
-       "why": "Removing from the collection means deleting the row."
+       "why": "Removing from the collection means deleting the row.",
+       "hint": "It's about children taken out of the collection."
       }
-     ]
+     ],
+     "beginner": {
+      "steps": [
+       "Cascade means an operation on a parent also applies to its children.",
+       "An order owns its lines: cascade = ALL from Order to OrderLine, so saving the order saves the lines.",
+       "orphanRemoval = true deletes a line that you remove from the order's collection.",
+       "Don't cascade from child to parent, or between independent things (order → customer).",
+       "Cascading REMOVE on a shared entity can delete data other rows still need."
+      ],
+      "terms": [
+       {
+        "term": "Cascade",
+        "means": "Passing persist/merge/remove from parent to children."
+       },
+       {
+        "term": "orphanRemoval",
+        "means": "Delete children removed from the parent's collection."
+       },
+       {
+        "term": "Aggregate",
+        "means": "A parent and the children it fully owns."
+       },
+       {
+        "term": "CascadeType.REMOVE",
+        "means": "Deleting the parent deletes the children."
+       }
+      ],
+      "mixup": {
+       "myth": "cascade = ALL everywhere keeps things simple.",
+       "truth": "Cascading from an order to its customer, or from a child to a shared parent, can delete or overwrite data owned by others. Cascade only within an aggregate: from a parent to children that can't exist without it."
+      }
+     },
+     "advanced": {
+      "tradeoffs": [
+       "Cascades reduce boilerplate inside aggregates but hide large operations (deleting thousands of rows one by one).",
+       "Database ON DELETE CASCADE is faster for bulk deletes but bypasses entity callbacks.",
+       "orphanRemoval only works while the collection is loaded and managed."
+      ],
+      "numbers": [
+       "Hibernate's cascaded remove loads and deletes children individually; for large sets, use bulk deletes.",
+       "Choose ON DELETE rules in the schema deliberately to match the mapping."
+      ],
+      "story": {
+       "title": "Deleting an order deleted the customer",
+       "broke": "Order.customer had cascade = ALL. Deleting a test order removed its customer and, through further cascades, the customer's other orders.",
+       "found": "Customers vanished after support deleted a single order.",
+       "fixed": "Cascade was removed from @ManyToOne associations; only Order → OrderLine cascades, and integration tests cover deletes."
+      },
+      "interview": [
+       {
+        "q": "Where should cascade and orphanRemoval be used?",
+        "a": "From an aggregate root to children it owns exclusively (Order → OrderLine), never towards shared or independent entities (Order → Customer, Product).",
+        "followUp": "How do you delete 100,000 children efficiently?"
+       },
+       {
+        "q": "What's the difference between CascadeType.REMOVE and orphanRemoval?",
+        "a": "REMOVE deletes children when the parent is deleted; orphanRemoval also deletes a child when it's removed from the parent's collection (the parent still exists).",
+        "followUp": "What happens if you move a child to another parent with orphanRemoval?"
+       }
+      ],
+      "quiz": [
+       {
+        "q": "Removing a line from order.getLines() should delete it from the database. Which setting?",
+        "right": "orphanRemoval = true",
+        "wrong": [
+         "CascadeType.PERSIST",
+         "fetch = EAGER",
+         "@Version"
+        ],
+        "why": "orphanRemoval deletes children removed from the collection."
+       },
+       {
+        "q": "Which cascade is dangerous?",
+        "right": "cascade = ALL on OrderLine.product",
+        "wrong": [
+         "cascade = ALL on Order.lines",
+         "orphanRemoval on Order.lines",
+         "No cascade on Order.customer"
+        ],
+        "why": "Products are shared; cascading to them can delete or alter catalogue data."
+       }
+      ]
+     }
     }
    ]
   },
@@ -301,7 +805,8 @@
         "Zero",
         "It depends on the cache provider"
        ],
-       "why": "The persistence context returns the same managed instance."
+       "why": "The persistence context returns the same managed instance.",
+       "hint": "The second find for the same id is answered from memory."
       },
       {
        "q": "What state is an entity in after its transaction has committed?",
@@ -311,9 +816,92 @@
         "Transient",
         "Removed"
        ],
-       "why": "The context closed; it's a plain object now."
+       "why": "The context closed; it's a plain object now.",
+       "hint": "What happens to tracking after commit?"
       }
-     ]
+     ],
+     "beginner": {
+      "steps": [
+       "A new Java object is transient: JPA doesn't know it.",
+       "After persist (or save), it's managed: JPA tracks it in the persistence context.",
+       "Loading the same id twice in one transaction returns the same object (first-level cache).",
+       "When the transaction ends, managed objects become detached: changes are no longer tracked.",
+       "Merging a detached object copies its state onto a managed copy."
+      ],
+      "terms": [
+       {
+        "term": "Transient",
+        "means": "New, unknown to JPA."
+       },
+       {
+        "term": "Managed",
+        "means": "Tracked by the persistence context."
+       },
+       {
+        "term": "Detached",
+        "means": "Was managed, but its context has closed."
+       },
+       {
+        "term": "Persistence context",
+        "means": "The per-transaction set of managed entities (first-level cache)."
+       }
+      ],
+      "mixup": {
+       "myth": "The first-level cache is a shared cache that speeds up all requests.",
+       "truth": "It lives only for one transaction (one EntityManager). It avoids repeat loads of the same row within that unit of work, not across requests."
+      }
+     },
+     "advanced": {
+      "tradeoffs": [
+       "Managed entities make updates automatic but mean more memory and dirty-checking work in big transactions.",
+       "Detached entities passed around layers invite accidental merges of stale data.",
+       "A large persistence context slows flushes; clear it in batch jobs."
+      ],
+      "numbers": [
+       "em.find for an id already managed issues no SQL.",
+       "Dirty checking compares every managed entity at flush, so 100,000 managed entities make flushes slow."
+      ],
+      "story": {
+       "title": "The stale form that overwrote a price",
+       "broke": "An admin form kept a detached Product in the HTTP session and merged it on save minutes later, overwriting a price change made by someone else in between.",
+       "found": "Audit logs showed the old price reappearing after the admin's save.",
+       "fixed": "The form now submits only changed fields as a DTO, the service loads the current entity and applies them, and @Version detects conflicts."
+      },
+      "interview": [
+       {
+        "q": "Explain the entity lifecycle states.",
+        "a": "Transient (new), managed (in the persistence context; changes tracked and flushed), detached (context closed; changes ignored unless merged), removed (scheduled for delete).",
+        "followUp": "What does merge() return?"
+       },
+       {
+        "q": "Why is passing entities across layers risky?",
+        "a": "Detached entities carry stale state and lazy proxies; merging them can overwrite newer data and lazy fields may fail. Prefer DTOs at the boundary and loading fresh entities in the service.",
+        "followUp": "How does @Version help?"
+       }
+      ],
+      "quiz": [
+       {
+        "q": "In one transaction you call findById(5) three times. How many SELECTs?",
+        "right": "One",
+        "wrong": [
+         "Three",
+         "Zero",
+         "It depends on the L2 cache only"
+        ],
+        "why": "The persistence context returns the same managed instance."
+       },
+       {
+        "q": "You change a field on an entity after the transaction committed and call nothing else. Saved?",
+        "right": "No; the entity is detached",
+        "wrong": [
+         "Yes, automatically",
+         "Yes, at the next request",
+         "Only if it's EAGER"
+        ],
+        "why": "Detached entities aren't tracked."
+       }
+      ]
+     }
     },
     {
      "id": "jpa-dirty",
@@ -342,7 +930,8 @@
         "Only if @DynamicUpdate is set",
         "Only with EAGER fetching"
        ],
-       "why": "Managed entities are tracked automatically."
+       "why": "Managed entities are tracked automatically.",
+       "hint": "Managed entities are compared at the end."
       },
       {
        "q": "Why might a constraint violation appear on a SELECT line?",
@@ -352,9 +941,92 @@
         "The index is corrupt",
         "PostgreSQL delays errors"
        ],
-       "why": "FlushMode.AUTO flushes before queries that might see the changes."
+       "why": "FlushMode.AUTO flushes before queries that might see the changes.",
+       "hint": "A query might need to see your pending insert, so Hibernate sends it first."
       }
-     ]
+     ],
+     "beginner": {
+      "steps": [
+       "Load an order in a @Transactional method and call order.setStatus(SHIPPED).",
+       "You don't call save(): Hibernate remembers the original values.",
+       "At flush (before commit or some queries), it compares and writes an UPDATE for changed fields.",
+       "Flush sends SQL; commit makes it permanent.",
+       "That's why a constraint error can appear at a later line, when the flush happens."
+      ],
+      "terms": [
+       {
+        "term": "Dirty checking",
+        "means": "Detecting changed fields on managed entities."
+       },
+       {
+        "term": "Flush",
+        "means": "Sending pending changes as SQL to the database."
+       },
+       {
+        "term": "Commit",
+        "means": "Making the transaction's changes permanent."
+       },
+       {
+        "term": "FlushMode.AUTO",
+        "means": "Flush before queries that might see pending changes."
+       }
+      ],
+      "mixup": {
+       "myth": "Changes are written the moment you call a setter.",
+       "truth": "Nothing is written until flush. Errors (like a unique violation) surface at flush time, which may be a later query or the commit, not the setter line."
+      }
+     },
+     "advanced": {
+      "tradeoffs": [
+       "Automatic updates are convenient but hide when SQL runs; read logs to understand timing.",
+       "Dirty checking costs CPU for every managed entity; read-only queries can skip it.",
+       "Flush is not commit: a test that rolls back may never see commit-time failures."
+      ],
+      "numbers": [
+       "@Transactional(readOnly = true) lets Hibernate skip dirty checking for that transaction (it doesn't forbid writes at the database).",
+       "Bulk JPQL updates bypass dirty checking and the persistence context; clear it afterwards."
+      ],
+      "story": {
+       "title": "The update nobody asked for",
+       "broke": "A read endpoint loaded products, formatted prices by calling product.setPrice(rounded), and returned DTOs. At commit, Hibernate saved the rounded prices to the database.",
+       "found": "Prices changed slightly every time the page was viewed.",
+       "fixed": "The formatting moved into the DTO mapping, and the read method became readOnly so accidental changes aren't flushed."
+      },
+      "interview": [
+       {
+        "q": "How does Hibernate know what to update?",
+        "a": "It keeps a snapshot of each managed entity's loaded state and compares at flush; changed fields produce UPDATE statements (bytecode enhancement can track changes directly).",
+        "followUp": "When does a flush happen?"
+       },
+       {
+        "q": "Why might a unique constraint error appear on a SELECT line?",
+        "a": "FlushMode.AUTO flushes pending inserts before a query that might read those tables, so the insert's error surfaces during the query.",
+        "followUp": "How would you make the error appear where the insert happens?"
+       }
+      ],
+      "quiz": [
+       {
+        "q": "A service loads an entity, changes a field, and returns without calling save. After commit…",
+        "right": "The change is saved by dirty checking",
+        "wrong": [
+         "Nothing is saved",
+         "An exception is thrown",
+         "Only the id is saved"
+        ],
+        "why": "Managed entities are compared and flushed at commit."
+       },
+       {
+        "q": "A read-only page accidentally modifies entities. Which setting prevents the flush of those changes?",
+        "right": "@Transactional(readOnly = true)",
+        "wrong": [
+         "FetchType.LAZY",
+         "CascadeType.ALL",
+         "ddl-auto=validate"
+        ],
+        "why": "Read-only transactions skip dirty checking and flushing (though not a guarantee against all writes)."
+       }
+      ]
+     }
     },
     {
      "id": "jpa-osiv",
@@ -383,7 +1055,8 @@
         "Slower JSON",
         "Security holes in Spring"
        ],
-       "why": "It moves lazy loading into the view layer."
+       "why": "It moves lazy loading into the view layer.",
+       "hint": "The persistence context stays open for the whole request."
       },
       {
        "q": "What should a controller usually receive from the service layer?",
@@ -393,10 +1066,93 @@
         "A raw JDBC ResultSet",
         "The EntityManager"
        ],
-       "why": "DTOs carry exactly what the response needs."
+       "why": "DTOs carry exactly what the response needs.",
+       "hint": "Build the response shape while the transaction is still open."
       }
      ],
-     "lang": "yaml"
+     "lang": "yaml",
+     "beginner": {
+      "steps": [
+       "Spring Boot enables open-session-in-view (OSIV) by default and logs a warning.",
+       "OSIV keeps the persistence context open until the HTTP response is written.",
+       "So lazy loading works in controllers and JSON serialisation, outside the service transaction.",
+       "But each request may hold a database connection much longer and fire hidden queries.",
+       "Turn it off (spring.jpa.open-in-view=false) and return DTOs built inside the transaction."
+      ],
+      "terms": [
+       {
+        "term": "OSIV",
+        "means": "Open Session In View: keeping the persistence context open during rendering."
+       },
+       {
+        "term": "Hidden query",
+        "means": "SQL triggered by lazy loading during serialisation."
+       },
+       {
+        "term": "DTO",
+        "means": "A plain object built for the response."
+       },
+       {
+        "term": "Service boundary",
+        "means": "Where the transaction starts and ends."
+       }
+      ],
+      "mixup": {
+       "myth": "OSIV is a harmless convenience Boot turned on for you.",
+       "truth": "It hides N+1 queries in JSON serialisation and holds connections during view rendering, which under load exhausts the pool. Boot warns about it at startup for a reason."
+      }
+     },
+     "advanced": {
+      "tradeoffs": [
+       "OSIV makes early development easy but makes performance depend on what the view touches.",
+       "Turning it off surfaces LazyInitializationExceptions you must fix by proper fetching.",
+       "DTOs decouple the API from entities at the cost of mapping code."
+      ],
+      "numbers": [
+       "Each request with OSIV can keep a pooled connection for its whole duration, including slow clients.",
+       "Boot logs: 'spring.jpa.open-in-view is enabled by default...'."
+      ],
+      "story": {
+       "title": "Serialising an order loaded the whole database",
+       "broke": "With OSIV on, the order API returned the Order entity. Jackson walked customer → addresses → orders → lines... producing hundreds of queries and a 4 MB response.",
+       "found": "SQL logs for one request showed 380 statements.",
+       "fixed": "OSIV was disabled, the endpoint returns an OrderDto built with one fetch-joined query, and entities are never serialised directly."
+      },
+      "interview": [
+       {
+        "q": "Should open-session-in-view be on?",
+        "a": "Generally off for APIs: it hides N+1 and holds connections. Build DTOs within service transactions with explicit fetching. It can be acceptable for small server-rendered apps if you understand the cost.",
+        "followUp": "What breaks when you turn it off?"
+       },
+       {
+        "q": "Why not return JPA entities from REST controllers?",
+        "a": "Serialisation triggers lazy loading (or errors), may leak internal fields, can recurse through bidirectional links, and couples the API to the schema.",
+        "followUp": "How do you map efficiently to DTOs?"
+       }
+      ],
+      "quiz": [
+       {
+        "q": "Under load, requests wait for connections though the database is idle. OSIV is on. Likely cause?",
+        "right": "Connections are held during slow response rendering",
+        "wrong": [
+         "The database is too small",
+         "Too few Tomcat threads",
+         "Hibernate caches are full"
+        ],
+        "why": "OSIV keeps the connection until the response is done."
+       },
+       {
+        "q": "What should a controller receive from the service?",
+        "right": "A DTO built inside the transaction",
+        "wrong": [
+         "A managed entity to lazily explore",
+         "An open EntityManager",
+         "A raw JDBC ResultSet"
+        ],
+        "why": "DTOs make the fetch plan explicit and safe."
+       }
+      ]
+     }
     }
    ]
   },
@@ -434,7 +1190,8 @@
         "JSON documents",
         "Stored procedures"
        ],
-       "why": "Hibernate translates entities to tables."
+       "why": "Hibernate translates entities to tables.",
+       "hint": "JPQL works at the level of your Java model, not the schema."
       },
       {
        "q": "When is a native query a good choice?",
@@ -444,9 +1201,92 @@
         "Never; it's deprecated",
         "Only for inserts"
        ],
-       "why": "Trade portability for power deliberately."
+       "why": "Trade portability for power deliberately.",
+       "hint": "Think of upserts or advanced window functions."
       }
-     ]
+     ],
+     "beginner": {
+      "steps": [
+       "JPQL looks like SQL but talks about entities and fields: SELECT o FROM Order o WHERE o.status = :status.",
+       "Always use parameters (:status), never string concatenation.",
+       "JOIN FETCH loads associations in the same query.",
+       "Native queries use real SQL for database features JPQL lacks.",
+       "Native results can be mapped to DTOs or interfaces."
+      ],
+      "terms": [
+       {
+        "term": "JPQL",
+        "means": "Java Persistence Query Language, over entities."
+       },
+       {
+        "term": "Named parameter",
+        "means": "A placeholder like :status bound safely."
+       },
+       {
+        "term": "Native query",
+        "means": "A plain SQL query run through JPA."
+       },
+       {
+        "term": "Bulk update",
+        "means": "UPDATE/DELETE in JPQL that skips the persistence context."
+       }
+      ],
+      "mixup": {
+       "myth": "JPQL string concatenation is safe because JPA escapes things.",
+       "truth": "Concatenating user input into JPQL or native SQL allows injection. Always bind parameters."
+      }
+     },
+     "advanced": {
+      "tradeoffs": [
+       "JPQL is portable and entity-aware; native SQL unlocks database features but ties you to one database and skips some entity mapping.",
+       "Bulk JPQL updates are fast but bypass dirty checking and entity callbacks; clear the context afterwards.",
+       "Complex reporting is often clearer in SQL than in JPQL."
+      ],
+      "numbers": [
+       "Bind parameters also let the database reuse query plans.",
+       "After a bulk update, use @Modifying(clearAutomatically = true) so stale entities aren't reused."
+      ],
+      "story": {
+       "title": "Search that leaked every user",
+       "broke": "A search built JPQL with \"WHERE u.name LIKE '%\" + term + \"%'\". A crafted term returned all users and their emails.",
+       "found": "A penetration test showed the injection in the search parameter.",
+       "fixed": "The query uses a bound parameter (LIKE :term) with the wildcard added in code, and a code scan now flags string-built queries."
+      },
+      "interview": [
+       {
+        "q": "When do you use native queries with JPA?",
+        "a": "For database-specific features (window functions, upserts, JSONB operators, recursive CTEs), performance-critical hand-tuned SQL, or reporting; map results to DTOs.",
+        "followUp": "What do you lose compared with JPQL?"
+       },
+       {
+        "q": "What are the pitfalls of bulk JPQL updates?",
+        "a": "They bypass the persistence context: managed entities keep old values, dirty checking and callbacks don't run, and @Version isn't incremented unless you do it. Clear the context and handle versions.",
+        "followUp": "How do you keep audit fields correct?"
+       }
+      ],
+      "quiz": [
+       {
+        "q": "JPQL 'SELECT o FROM Order o' refers to…",
+        "right": "The Order entity class",
+        "wrong": [
+         "The orders table directly",
+         "A stored procedure",
+         "A JSON document"
+        ],
+        "why": "JPQL works with entities and their fields."
+       },
+       {
+        "q": "After a bulk @Modifying UPDATE, a managed entity still shows old values. Why?",
+        "right": "Bulk updates skip the persistence context",
+        "wrong": [
+         "The update failed",
+         "Hibernate caches forever",
+         "Native queries are read-only"
+        ],
+        "why": "Clear the context after bulk operations."
+       }
+      ]
+     }
     },
     {
      "id": "jpa-projections",
@@ -475,7 +1315,8 @@
         "They run in parallel",
         "They avoid SQL"
        ],
-       "why": "No managed entities, no snapshots."
+       "why": "No managed entities, no snapshots.",
+       "hint": "Fewer columns, nothing to track."
       },
       {
        "q": "Can a DTO projection cause LazyInitializationException?",
@@ -485,9 +1326,92 @@
         "Only records",
         "Only in native queries"
        ],
-       "why": "It's plain data."
+       "why": "It's plain data.",
+       "hint": "A plain data object has no proxies."
       }
-     ]
+     ],
+     "beginner": {
+      "steps": [
+       "A product list shows only id, name and price.",
+       "Loading whole entities pulls every column and tracks them for changes.",
+       "A DTO projection selects just those columns into a small object: SELECT new ProductRow(p.id, p.name, p.price) ...",
+       "Spring Data also supports interface or record projections.",
+       "Projections are read-only and can't trigger lazy loading."
+      ],
+      "terms": [
+       {
+        "term": "Projection",
+        "means": "A query returning only some fields."
+       },
+       {
+        "term": "DTO projection",
+        "means": "Results mapped into a plain data class."
+       },
+       {
+        "term": "Interface projection",
+        "means": "Spring Data implements an interface with getters for the selected fields."
+       },
+       {
+        "term": "Read model",
+        "means": "Data shaped for reading, not updating."
+       }
+      ],
+      "mixup": {
+       "myth": "You should always load entities; projections are premature optimisation.",
+       "truth": "For read-only screens, entities load extra columns, fill the persistence context and risk lazy loading. Projections are the natural fit for reads; entities are for changing state."
+      }
+     },
+     "advanced": {
+      "tradeoffs": [
+       "Projections are fast and safe for reads but can't be updated and need a new type per shape.",
+       "Open (SpEL) interface projections load full entities behind the scenes; prefer closed projections.",
+       "Entities remain the right choice when you'll modify and save."
+      ],
+      "numbers": [
+       "A list of 100 rows with 4 columns vs 30 columns can cut data transferred several times.",
+       "Record-based DTO projections work well with JPQL constructor expressions."
+      ],
+      "story": {
+       "title": "The list page that used 2 GB",
+       "broke": "An admin list loaded 20,000 Order entities with their JSON payload columns to show id, date and total.",
+       "found": "Heap dumps showed large strings from a notes column nobody displayed.",
+       "fixed": "The endpoint uses a DTO projection of the three columns with paging; memory dropped below 50 MB."
+      },
+      "interview": [
+       {
+        "q": "Entities or DTO projections for a read API?",
+        "a": "DTO projections for read-only endpoints (only needed columns, no tracking, no lazy surprises); entities when the use case changes state and needs invariants enforced.",
+        "followUp": "How do you project nested data like order with customer name?"
+       },
+       {
+        "q": "What's the difference between closed and open interface projections?",
+        "a": "Closed projections declare exact getters matching selected fields, so the query selects only them. Open projections use @Value expressions, forcing full entity loading.",
+        "followUp": "Which would you use in production?"
+       }
+      ],
+      "quiz": [
+       {
+        "q": "A read-only report needs 3 columns from a 40-column table. Best approach?",
+        "right": "A DTO projection selecting the 3 columns",
+        "wrong": [
+         "Load entities and map",
+         "findAll then stream",
+         "Make all fields LAZY"
+        ],
+        "why": "Select only what the result needs."
+       },
+       {
+        "q": "Can a DTO projection cause LazyInitializationException?",
+        "right": "No; it contains plain values",
+        "wrong": [
+         "Yes, always",
+         "Only in tests",
+         "Only for collections"
+        ],
+        "why": "DTOs have no lazy proxies."
+       }
+      ]
+     }
     },
     {
      "id": "jpa-dynamic",
@@ -516,7 +1440,8 @@
         "A predicate matching nothing",
         "A full table lock"
        ],
-       "why": "Null predicates are skipped when combined."
+       "why": "Null predicates are skipped when combined.",
+       "hint": "Missing filter: what does the piece return?"
       },
       {
        "q": "Why use the JPA static metamodel (Order_.status)?",
@@ -526,9 +1451,92 @@
         "It's required for Specifications",
         "It adds caching"
        ],
-       "why": "String field names fail only at run time."
+       "why": "String field names fail only at run time.",
+       "hint": "Renamed fields break at compile time, not in production."
       }
-     ]
+     ],
+     "beginner": {
+      "steps": [
+       "A search screen has optional filters: status, customer, date range.",
+       "Building JPQL strings for every combination gets messy and risky.",
+       "Specifications let you write each filter as a small piece and combine them.",
+       "A specification returns null when its filter is empty, meaning 'no condition'.",
+       "The static metamodel (Order_.status) makes field names type-safe."
+      ],
+      "terms": [
+       {
+        "term": "Specification",
+        "means": "A reusable, combinable query condition (Spring Data)."
+       },
+       {
+        "term": "Criteria API",
+        "means": "JPA's type-safe way to build queries in code."
+       },
+       {
+        "term": "Static metamodel",
+        "means": "Generated classes listing entity fields (Order_)."
+       },
+       {
+        "term": "Querydsl",
+        "means": "A library for type-safe dynamic queries."
+       }
+      ],
+      "mixup": {
+       "myth": "Build dynamic queries by appending strings.",
+       "truth": "String building invites injection and typos that fail only at runtime. Specifications, Criteria or Querydsl build queries safely and check field names at compile time with the metamodel."
+      }
+     },
+     "advanced": {
+      "tradeoffs": [
+       "Specifications are flexible but can produce queries no index supports; test common combinations.",
+       "Criteria code is verbose; Querydsl or jOOQ are more readable for heavy dynamic querying.",
+       "Allow-list which fields can be filtered and sorted."
+      ],
+      "numbers": [
+       "Each common filter combination should have a supporting index, or a search engine behind it.",
+       "The metamodel is generated by the Hibernate annotation processor (hibernate-jpamodelgen)."
+      ],
+      "story": {
+       "title": "A filter that crashed after a rename",
+       "broke": "A search built queries with field names as strings. After renaming 'createdDate' to 'createdAt', the date filter failed in production with an unknown attribute error.",
+       "found": "Errors appeared only when users applied that filter.",
+       "fixed": "Specifications now use the static metamodel, so renames fail at compile time."
+      },
+      "interview": [
+       {
+        "q": "How would you implement a search with 8 optional filters?",
+        "a": "Spring Data Specifications (or Querydsl) built from a validated filter DTO, each filter as a small spec returning null when absent, combined with and(), paging with an allow-listed sort, and indexes for common combinations.",
+        "followUp": "When would you move search to OpenSearch?"
+       },
+       {
+        "q": "Why use the JPA static metamodel?",
+        "a": "It gives compile-time safety for attribute names and types in Criteria and Specifications, so refactors can't silently break queries.",
+        "followUp": "How is it generated?"
+       }
+      ],
+      "quiz": [
+       {
+        "q": "A filter field is null in the request. The Specification for it should return…",
+        "right": "null, so it adds no condition",
+        "wrong": [
+         "A condition 'field IS NULL'",
+         "An exception",
+         "An empty result"
+        ],
+        "why": "Null means 'skip this filter' when combining specs."
+       },
+       {
+        "q": "A renamed entity field breaks a dynamic query only at runtime. What prevents it?",
+        "right": "Using the static metamodel instead of string field names",
+        "wrong": [
+         "More unit tests with mocks",
+         "A longer method name",
+         "EAGER fetching"
+        ],
+        "why": "Type-safe attributes fail at compile time."
+       }
+      ]
+     }
     },
     {
      "id": "jpa-paging",
@@ -557,7 +1565,8 @@
         "A second page in advance",
         "Nothing"
        ],
-       "why": "Use Slice or keyset paging to avoid it."
+       "why": "Use Slice or keyset paging to avoid it.",
+       "hint": "Something has to know the total."
       },
       {
        "q": "Paging a query that JOIN FETCHes a collection makes Hibernate…",
@@ -567,9 +1576,92 @@
         "Throw an exception always",
         "Skip the collection"
        ],
-       "why": "Rows multiply with the collection, so SQL LIMIT can't be used."
+       "why": "Rows multiply with the collection, so SQL LIMIT can't be used.",
+       "hint": "A collection fetch multiplies rows, so limits can't be applied in SQL."
       }
-     ]
+     ],
+     "beginner": {
+      "steps": [
+       "Ask for a page: repository.findByStatus(status, PageRequest.of(0, 20, Sort.by(\"createdAt\"))).",
+       "A Page result also contains the total count, so it runs a second COUNT query.",
+       "Use Slice if you only need 'is there a next page' and can skip the count.",
+       "Always sort by something unique (add the id) so pages are stable.",
+       "Don't JOIN FETCH a collection in a paged query: Hibernate pages in memory."
+      ],
+      "terms": [
+       {
+        "term": "Page",
+        "means": "A page of results plus total count."
+       },
+       {
+        "term": "Slice",
+        "means": "A page of results with only 'has next'."
+       },
+       {
+        "term": "Pageable",
+        "means": "Page number, size and sort."
+       },
+       {
+        "term": "Keyset paging",
+        "means": "Continue after the last row seen, instead of an offset."
+       }
+      ],
+      "mixup": {
+       "myth": "Page<T> is free; use it everywhere.",
+       "truth": "It runs an extra COUNT(*) query, which on big tables can cost more than the page itself, and deep offsets get slower. Use Slice or keyset paging when totals aren't needed."
+      }
+     },
+     "advanced": {
+      "tradeoffs": [
+       "Page gives totals for UIs with page numbers; Slice and keyset scale better.",
+       "Offset paging is simple but slow at depth and shifts when rows are inserted.",
+       "Separate id-page then fetch-details queries fix paging with collection fetches."
+      ],
+      "numbers": [
+       "Hibernate warns 'firstResult/maxResults specified with collection fetch; applying in memory!' (HHH90003004).",
+       "A COUNT(*) on tens of millions of rows can take seconds."
+      ],
+      "story": {
+       "title": "The paged query that loaded everything",
+       "broke": "A paged API fetched orders with JOIN FETCH o.lines. Hibernate loaded all 2 million orders with lines into memory to return 20.",
+       "found": "Logs showed the HHH90003004 warning and the service's memory spiked per request.",
+       "fixed": "They page order ids first, then fetch those 20 orders with their lines in a second query."
+      },
+      "interview": [
+       {
+        "q": "How do you page a query that needs a collection?",
+        "a": "Two queries: page the parent ids (with sort and limit in SQL), then fetch those parents with their collections by id; or use batch fetching for the collection.",
+        "followUp": "Why can't SQL LIMIT work with a collection fetch join?"
+       },
+       {
+        "q": "Page, Slice or keyset?",
+        "a": "Page when the UI needs totals and depth is small; Slice for infinite scroll without totals; keyset for large, deep or changing datasets.",
+        "followUp": "How would you implement keyset paging with Spring Data?"
+       }
+      ],
+      "quiz": [
+       {
+        "q": "An infinite-scroll feed doesn't need a total count. Which return type?",
+        "right": "Slice",
+        "wrong": [
+         "Page",
+         "List of everything",
+         "Stream without limit"
+        ],
+        "why": "Slice skips the count query."
+       },
+       {
+        "q": "Pages sometimes repeat rows when sorting by createdAt only. Fix?",
+        "right": "Add the id as a secondary sort",
+        "wrong": [
+         "Remove sorting",
+         "Increase page size",
+         "Use EAGER fetching"
+        ],
+        "why": "A unique tie-breaker makes the order stable."
+       }
+      ]
+     }
     }
    ]
   },
@@ -607,7 +1699,8 @@
         "A bigger connection pool",
         "Open-in-view"
        ],
-       "why": "It batches lazy loads into IN queries."
+       "why": "It batches lazy loads into IN queries.",
+       "hint": "One setting makes Hibernate load lazy items in groups."
       },
       {
        "q": "Why fetch at most one collection per JOIN FETCH query?",
@@ -617,9 +1710,92 @@
         "It disables indexes",
         "It's slower to compile"
        ],
-       "why": "Hibernate even refuses multiple bags."
+       "why": "Hibernate even refuses multiple bags.",
+       "hint": "Two collections in one join multiply rows."
       }
-     ]
+     ],
+     "beginner": {
+      "steps": [
+       "Load 50 orders with one query.",
+       "The page shows each order's customer name; customer is LAZY.",
+       "Touching each customer fires one more query: 1 + 50 queries.",
+       "Fix by loading customers in the same query (JOIN FETCH) or in batches (batch fetching), or use a DTO projection.",
+       "Watch SQL logs or count queries in tests to catch it early."
+      ],
+      "terms": [
+       {
+        "term": "N+1 problem",
+        "means": "One query for a list, then one per item for related data."
+       },
+       {
+        "term": "Batch fetching",
+        "means": "Loading lazy associations for many parents in one IN query."
+       },
+       {
+        "term": "JOIN FETCH",
+        "means": "Loading associations in the same query."
+       },
+       {
+        "term": "Query counting",
+        "means": "A test check on how many SQL statements ran."
+       }
+      ],
+      "mixup": {
+       "myth": "N+1 is only a problem with huge lists.",
+       "truth": "Even 20 items means 21 round trips; with nested associations it multiplies (orders → lines → products). It's the most common JPA performance bug at every size."
+      }
+     },
+     "advanced": {
+      "tradeoffs": [
+       "JOIN FETCH is one query but duplicates parent rows and can't page with collections.",
+       "Batch fetching (e.g. size 50) turns N queries into N/50, a good global default.",
+       "DTO projections avoid the problem for read views entirely."
+      ],
+      "numbers": [
+       "hibernate.default_batch_fetch_size = 16–100 is a common setting.",
+       "Each extra query costs at least a network round trip (~0.5–1 ms), often more."
+      ],
+      "story": {
+       "title": "A 3-second order history page",
+       "broke": "The order history page took 3 s. SQL logs showed 1 query for orders, 40 for customers, 40 for addresses and 200 for order lines.",
+       "found": "A query-counting test reproduced 281 statements for one page.",
+       "fixed": "They used a DTO projection for the list and batch fetching for lines on the detail page; the list now runs 2 queries."
+      },
+      "interview": [
+       {
+        "q": "How do you detect and fix N+1 queries?",
+        "a": "Detect with SQL logging, Hibernate statistics or query-count assertions in tests. Fix with fetch joins or entity graphs for specific use cases, global batch fetch size, or DTO projections for read views.",
+        "followUp": "Why not fetch join everything?"
+       },
+       {
+        "q": "Why avoid fetching two collections in one query?",
+        "a": "Joining two collections produces a Cartesian product (lines × payments rows per order), exploding result size; Hibernate may also refuse with MultipleBagFetchException.",
+        "followUp": "How do you load both?"
+       }
+      ],
+      "quiz": [
+       {
+        "q": "A list of 100 orders runs 101 queries. Quickest global mitigation?",
+        "right": "Set hibernate.default_batch_fetch_size",
+        "wrong": [
+         "Make everything EAGER",
+         "Add more database CPUs",
+         "Turn on OSIV"
+        ],
+        "why": "Batch fetching loads lazy associations in groups."
+       },
+       {
+        "q": "You JOIN FETCH both lines and payments for orders and results explode. Why?",
+        "right": "Two collections produce a Cartesian product",
+        "wrong": [
+         "The database is slow",
+         "Lazy loading is off",
+         "Paging is enabled"
+        ],
+        "why": "Each order row repeats for every line × payment combination."
+       }
+      ]
+     }
     },
     {
      "id": "jpa-batch",
@@ -648,7 +1824,8 @@
         "PostgreSQL forbids it",
         "Batching needs UUIDs"
        ],
-       "why": "SEQUENCE ids can be pre-allocated."
+       "why": "SEQUENCE ids can be pre-allocated.",
+       "hint": "It needs the generated id before it can continue."
       },
       {
        "q": "Why call em.clear() every few hundred inserts?",
@@ -658,9 +1835,92 @@
         "To free database locks",
         "To reset the sequence"
        ],
-       "why": "It drops managed entities and snapshots from memory."
+       "why": "It drops managed entities and snapshots from memory.",
+       "hint": "Otherwise every saved entity stays in memory."
       }
-     ]
+     ],
+     "beginner": {
+      "steps": [
+       "Saving 10,000 entities one by one sends 10,000 separate INSERTs.",
+       "Enable JDBC batching: hibernate.jdbc.batch_size = 50 groups them.",
+       "Use SEQUENCE ids; IDENTITY prevents insert batching.",
+       "Flush and clear the persistence context every batch, so memory stays flat.",
+       "For very large loads, plain JDBC batch or COPY is faster still."
+      ],
+      "terms": [
+       {
+        "term": "JDBC batching",
+        "means": "Sending many statements in one round trip."
+       },
+       {
+        "term": "batch_size",
+        "means": "How many statements per batch."
+       },
+       {
+        "term": "order_inserts",
+        "means": "Group inserts by entity so batches stay full."
+       },
+       {
+        "term": "em.clear()",
+        "means": "Detach everything from the persistence context."
+       }
+      ],
+      "mixup": {
+       "myth": "saveAll() automatically batches inserts.",
+       "truth": "saveAll just calls save for each entity. Batching only happens if batch_size is configured, ids allow it (not IDENTITY), and the persistence context isn't forced to flush each row."
+      }
+     },
+     "advanced": {
+      "tradeoffs": [
+       "JPA batching keeps entity logic (callbacks, validation) but is slower than raw JDBC or COPY.",
+       "Bigger batches cut round trips but hold more memory and can hit statement size limits.",
+       "Long batch transactions hold locks; commit in chunks for big imports."
+      ],
+      "numbers": [
+       "Typical batch_size: 25–100; also set order_inserts and order_updates to true.",
+       "PostgreSQL's reWriteBatchedInserts=true on the JDBC URL can multiply insert speed further."
+      ],
+      "story": {
+       "title": "An import that ran all night",
+       "broke": "A nightly import saved 2 million rows through JPA with IDENTITY ids and no batching. It took 7 hours and kept growing memory until it crashed.",
+       "found": "Profiling showed one round trip per row and a persistence context with millions of entities.",
+       "fixed": "Ids moved to a sequence, batch_size 50 with order_inserts, flush+clear every 1,000 rows, and commits per chunk; it now runs in 12 minutes."
+      },
+      "interview": [
+       {
+        "q": "How do you make bulk inserts fast with Hibernate?",
+        "a": "SEQUENCE ids with allocationSize, hibernate.jdbc.batch_size and order_inserts, flush/clear every N entities, chunked transactions, and reWriteBatchedInserts on PostgreSQL; or bypass JPA for huge loads.",
+        "followUp": "How do you confirm batching is actually happening?"
+       },
+       {
+        "q": "When would you skip JPA for writes?",
+        "a": "Huge imports, ETL and bulk updates where entity lifecycle adds nothing: use JdbcClient batch updates, COPY, or set-based SQL.",
+        "followUp": "What do you lose by skipping JPA?"
+       }
+      ],
+      "quiz": [
+       {
+        "q": "batch_size is set but inserts still go one by one. Likely cause?",
+        "right": "The entity uses IDENTITY ids",
+        "wrong": [
+         "The table has an index",
+         "saveAll was used",
+         "The transaction is too short"
+        ],
+        "why": "IDENTITY forces an insert per entity to obtain its id."
+       },
+       {
+        "q": "Memory grows steadily during a 1-million-row JPA import. Fix?",
+        "right": "Flush and clear the persistence context every batch",
+        "wrong": [
+         "Increase heap",
+         "Use EAGER fetching",
+         "Call save twice"
+        ],
+        "why": "Managed entities accumulate until the context is cleared."
+       }
+      ]
+     }
     },
     {
      "id": "jpa-l2cache",
@@ -689,7 +1949,8 @@
         "Session tokens",
         "Order status changing every second"
        ],
-       "why": "Frequent writes cause constant invalidation and staleness."
+       "why": "Frequent writes cause constant invalidation and staleness.",
+       "hint": "Think of data that changes rarely and is read constantly."
       },
       {
        "q": "How is the L2 cache different from the persistence context?",
@@ -699,9 +1960,92 @@
         "It's stored in the database",
         "There's no difference"
        ],
-       "why": "The first-level cache lives only as long as the session."
+       "why": "The first-level cache lives only as long as the session.",
+       "hint": "One lives per transaction, the other across them."
       }
-     ]
+     ],
+     "beginner": {
+      "steps": [
+       "The first-level cache lives for one transaction only.",
+       "The second-level (L2) cache is shared across transactions in one app instance (or a cluster with a distributed provider).",
+       "Mark an entity @Cacheable and choose a provider (e.g. Ehcache, Infinispan).",
+       "Loads by id can then skip the database.",
+       "It's best for read-mostly reference data: countries, tax rates, product categories."
+      ],
+      "terms": [
+       {
+        "term": "Second-level cache",
+        "means": "A cache of entities shared across sessions."
+       },
+       {
+        "term": "Cache concurrency strategy",
+        "means": "READ_ONLY, READ_WRITE, etc."
+       },
+       {
+        "term": "Query cache",
+        "means": "Caching query results (use sparingly)."
+       },
+       {
+        "term": "Cache region",
+        "means": "A named area holding one entity's cached data."
+       }
+      ],
+      "mixup": {
+       "myth": "The L2 cache speeds up all queries.",
+       "truth": "It mainly speeds up loads by id and association lookups. JPQL queries still hit the database unless the query cache is used, which is invalidated often and rarely worth it."
+      }
+     },
+     "advanced": {
+      "tradeoffs": [
+       "L2 caching cuts reads for reference data but risks stale data when other systems write to the database.",
+       "Per-instance caches disagree across nodes unless a clustered provider or invalidation is used.",
+       "Caching frequently updated entities costs more in invalidation than it saves."
+      ],
+      "numbers": [
+       "READ_ONLY strategy is the fastest and safest, for data that never changes at runtime.",
+       "Writes done outside Hibernate (SQL scripts, other services) don't invalidate the L2 cache."
+      ],
+      "story": {
+       "title": "Tax rate changed, invoices didn't",
+       "broke": "TaxRate entities were in the L2 cache with no expiry. A SQL script updated a rate; app instances kept the old rate for days.",
+       "found": "Finance spotted invoices using last quarter's rate.",
+       "fixed": "The cache region got a short expiry, rate changes go through the admin API (which evicts), and scripts must trigger a cache flush."
+      },
+      "interview": [
+       {
+        "q": "When would you enable Hibernate's second-level cache?",
+        "a": "For read-mostly entities loaded by id often (reference data), with a provider configured, appropriate concurrency strategy, expiry, and awareness of writes from outside the app.",
+        "followUp": "Why not cache orders?"
+       },
+       {
+        "q": "What's the difference between the first-level and second-level cache?",
+        "a": "First-level: per persistence context (transaction), always on, guarantees identity. Second-level: shared across sessions, optional, configured per entity with a provider.",
+        "followUp": "Which one causes stale data issues?"
+       }
+      ],
+      "quiz": [
+       {
+        "q": "Which entity is the best L2 cache candidate?",
+        "right": "Country list used in every address form",
+        "wrong": [
+         "Shopping cart items",
+         "Payment transactions",
+         "Live stock levels"
+        ],
+        "why": "Read-mostly reference data benefits most."
+       },
+       {
+        "q": "A SQL script updates cached rows directly. What happens?",
+        "right": "The L2 cache keeps serving the old values",
+        "wrong": [
+         "Hibernate detects it instantly",
+         "The script fails",
+         "The database rolls back"
+        ],
+        "why": "The cache only knows about writes made through Hibernate."
+       }
+      ]
+     }
     },
     {
      "id": "jpa-locking",
@@ -730,7 +2074,8 @@
         "A table lock",
         "A trigger"
        ],
-       "why": "Zero updated rows means someone else changed it."
+       "why": "Zero updated rows means someone else changed it.",
+       "hint": "Look at the WHERE clause Hibernate adds."
       },
       {
        "q": "When is pessimistic locking a good fit?",
@@ -740,9 +2085,92 @@
         "Read-only reports",
         "Every query by default"
        ],
-       "why": "Locks must be held briefly."
+       "why": "Locks must be held briefly.",
+       "hint": "Think of many buyers fighting for the last few tickets."
       }
-     ]
+     ],
+     "beginner": {
+      "steps": [
+       "Two users edit the same product at once; one save can overwrite the other.",
+       "Optimistic locking: add a @Version field; every UPDATE checks it and increments it.",
+       "If someone else changed the row first, the update matches 0 rows and throws an exception.",
+       "Pessimistic locking: SELECT ... FOR UPDATE locks the row while you work.",
+       "Use optimistic for normal edits; pessimistic for short, high-contention operations."
+      ],
+      "terms": [
+       {
+        "term": "@Version",
+        "means": "A column JPA checks and increments on each update."
+       },
+       {
+        "term": "Optimistic locking",
+        "means": "Detect conflicts at save time."
+       },
+       {
+        "term": "Pessimistic locking",
+        "means": "Lock rows while working on them."
+       },
+       {
+        "term": "OptimisticLockException",
+        "means": "Raised when the version didn't match."
+       }
+      ],
+      "mixup": {
+       "myth": "Optimistic locking prevents conflicts.",
+       "truth": "It detects them and rejects the second write. The application must decide what to do: tell the user, merge, or retry the whole operation with fresh data. Blind retries can overwrite intent."
+      }
+     },
+     "advanced": {
+      "tradeoffs": [
+       "Optimistic locking needs no locks and scales, but users may have to redo work on conflict.",
+       "Pessimistic locks guarantee exclusive access but block others and can deadlock; keep them short.",
+       "For counters and stock, an atomic conditional UPDATE is often simpler than either."
+      ],
+      "numbers": [
+       "@Version adds one integer column; conflicts cost one failed UPDATE.",
+       "Set a lock timeout for pessimistic locks (jakarta.persistence.lock.timeout) to avoid long waits."
+      ],
+      "story": {
+       "title": "Overwritten edits in the admin panel",
+       "broke": "Two editors updated the same product page; the later save silently replaced the other's description and price.",
+       "found": "Audit logs showed two saves a minute apart with the first change lost.",
+       "fixed": "Product got @Version; a conflict returns 409 with both versions so the editor can merge."
+      },
+      "interview": [
+       {
+        "q": "Optimistic or pessimistic locking?",
+        "a": "Optimistic for typical edits with low contention (forms, admin screens); pessimistic or atomic SQL for short, high-contention critical sections (inventory, seat booking, counters).",
+        "followUp": "How would you handle the OptimisticLockException in a REST API?"
+       },
+       {
+        "q": "How would you implement 'decrement stock' safely with JPA?",
+        "a": "A @Modifying query: UPDATE Product p SET p.stock = p.stock - :n WHERE p.id = :id AND p.stock >= :n, checking the affected row count; or a pessimistic lock for a short transaction.",
+        "followUp": "Why not load, subtract and save?"
+       }
+      ],
+      "quiz": [
+       {
+        "q": "What does @Version add to UPDATE statements?",
+        "right": "AND version = ? (and increments the version)",
+        "wrong": [
+         "A table lock",
+         "A sleep until others finish",
+         "A second SELECT"
+        ],
+        "why": "The update only matches if nobody changed the row."
+       },
+       {
+        "q": "Hundreds of buyers try to book the same few seats per second. Best approach?",
+        "right": "A short pessimistic lock or an atomic conditional update",
+        "wrong": [
+         "Optimistic locking with unlimited retries",
+         "No locking",
+         "A longer transaction"
+        ],
+        "why": "High contention makes optimistic retries thrash."
+       }
+      ]
+     }
     }
    ]
   },
@@ -780,7 +2208,8 @@
         "Hibernate forbids it",
         "It's slow"
        ],
-       "why": "A constant hashCode or immutable natural key avoids that."
+       "why": "A constant hashCode or immutable natural key avoids that.",
+       "hint": "The id changes when the entity is saved."
       },
       {
        "q": "Why use getters in an entity's equals?",
@@ -790,9 +2219,92 @@
         "Getters are faster",
         "It's required by Java"
        ],
-       "why": "Calling the getter initialises or delegates correctly."
+       "why": "Calling the getter initialises or delegates correctly.",
+       "hint": "A proxy's own fields stay empty until loaded."
       }
-     ]
+     ],
+     "beginner": {
+      "steps": [
+       "Entities end up in Sets and Maps, so equals/hashCode matter.",
+       "A new entity has id = null until it's persisted; then the id changes.",
+       "If hashCode uses the id, an entity moves 'buckets' after persist and gets lost in a HashSet.",
+       "Common fix: equals by id when non-null, and a constant hashCode per class.",
+       "Use getters in equals because Hibernate proxies may not have fields loaded."
+      ],
+      "terms": [
+       {
+        "term": "equals/hashCode",
+        "means": "How Java decides two objects are the same."
+       },
+       {
+        "term": "Proxy",
+        "means": "A Hibernate stand-in for a lazily loaded entity."
+       },
+       {
+        "term": "Bytecode enhancement",
+        "means": "Hibernate modifying classes to track changes or lazy fields."
+       },
+       {
+        "term": "Business key",
+        "means": "A natural unique value, like an ISBN."
+       }
+      ],
+      "mixup": {
+       "myth": "Lombok @Data is fine on entities.",
+       "truth": "@Data generates equals/hashCode over all fields (including lazy collections, triggering loads) and toString that can recurse through relationships. Write entity equality deliberately."
+      }
+     },
+     "advanced": {
+      "tradeoffs": [
+       "Id-based equality is simple but needs care for new entities; business keys are stable but must be truly unique and immutable.",
+       "Constant hashCode makes hash sets slower with huge collections, rarely an issue in practice.",
+       "Bytecode enhancement enables lazy fields but adds build steps."
+      ],
+      "numbers": [
+       "A typical pattern: getClass checks via Hibernate.getClass or instanceof, equals on non-null id, hashCode = getClass().hashCode().",
+       "toString should never include lazy associations."
+      ],
+      "story": {
+       "title": "The line that vanished from the set",
+       "broke": "Order lines were in a HashSet; hashCode used id. After persisting, remove(line) failed silently, and a duplicate line was saved later.",
+       "found": "Invoices occasionally showed the same item twice.",
+       "fixed": "equals/hashCode were rewritten (id-based equals, class-based hashCode) and @Data removed from entities."
+      },
+      "interview": [
+       {
+        "q": "How should JPA entities implement equals and hashCode?",
+        "a": "Equality by identifier when assigned (or by an immutable business key), proxy-aware type checks, getters instead of fields, and a hashCode that doesn't change when the id is assigned.",
+        "followUp": "Why not include all fields?"
+       },
+       {
+        "q": "Why can Lombok @ToString on entities cause problems?",
+        "a": "It prints associations, triggering lazy loading or infinite recursion in bidirectional relationships, and can log sensitive data.",
+        "followUp": "What would you include in an entity's toString?"
+       }
+      ],
+      "quiz": [
+       {
+        "q": "A new entity is added to a HashSet, then persisted. contains() now returns false. Why?",
+        "right": "hashCode depended on the id, which changed on persist",
+        "wrong": [
+         "HashSet is not thread-safe",
+         "The entity was detached",
+         "Equals compares dates"
+        ],
+        "why": "A changing hash code strands the object in the wrong bucket."
+       },
+       {
+        "q": "equals reads this.name directly and fails for lazily loaded entities. Fix?",
+        "right": "Use getters so proxies load their state",
+        "wrong": [
+         "Make all fields public",
+         "Use EAGER for everything",
+         "Compare toString() results"
+        ],
+        "why": "Proxy fields are empty; getters trigger initialisation."
+       }
+      ]
+     }
     },
     {
      "id": "jpa-inheritance",
@@ -821,7 +2333,8 @@
         "TABLE_PER_CLASS",
         "@MappedSuperclass"
        ],
-       "why": "Everything is in one table with a discriminator."
+       "why": "Everything is in one table with a discriminator.",
+       "hint": "One table, no joins."
       },
       {
        "q": "What does @MappedSuperclass do?",
@@ -831,9 +2344,92 @@
         "Enables polymorphic queries",
         "Creates a view"
        ],
-       "why": "Ideal for common id/version/audit fields."
+       "why": "Ideal for common id/version/audit fields.",
+       "hint": "It shares fields but isn't an entity itself."
       }
-     ]
+     ],
+     "beginner": {
+      "steps": [
+       "Payments can be card, UPI or wallet, sharing common fields.",
+       "SINGLE_TABLE: all types in one table with a type column; fast, but subtype columns must be nullable.",
+       "JOINED: a base table plus one table per subtype; normalised, needs joins.",
+       "TABLE_PER_CLASS: a full table per subtype; polymorphic queries need UNIONs.",
+       "@MappedSuperclass shares fields (id, createdAt) without making a queryable parent entity."
+      ],
+      "terms": [
+       {
+        "term": "SINGLE_TABLE",
+        "means": "All subclasses in one table with a discriminator."
+       },
+       {
+        "term": "JOINED",
+        "means": "Base table plus a table per subclass, joined."
+       },
+       {
+        "term": "Discriminator",
+        "means": "The column saying which subclass a row is."
+       },
+       {
+        "term": "@MappedSuperclass",
+        "means": "A base class whose fields are copied into each entity."
+       }
+      ],
+      "mixup": {
+       "myth": "Model every Java inheritance hierarchy as JPA inheritance.",
+       "truth": "Often composition or a single entity with a type field is simpler. Inheritance mapping complicates queries and schema; use it when you really query polymorphically."
+      }
+     },
+     "advanced": {
+      "tradeoffs": [
+       "SINGLE_TABLE is fastest but can't enforce NOT NULL on subtype columns (use CHECK constraints per type).",
+       "JOINED keeps the schema clean but every polymorphic read joins several tables.",
+       "TABLE_PER_CLASS makes 'all payments' queries expensive UNIONs."
+      ],
+      "numbers": [
+       "For a handful of subtypes with few specific fields, SINGLE_TABLE is usually the pragmatic choice.",
+       "Deep JOINED hierarchies (4–5 levels) make simple reads multi-join queries."
+      ],
+      "story": {
+       "title": "The five-table payment lookup",
+       "broke": "Payments used JOINED inheritance three levels deep. Loading a customer's payment history joined five tables and took 2 s.",
+       "found": "EXPLAIN showed large joins across every subtype table.",
+       "fixed": "They switched to SINGLE_TABLE with a JSONB column for rarely used subtype details and CHECK constraints per type."
+      },
+      "interview": [
+       {
+        "q": "Which inheritance strategy would you choose for payment types?",
+        "a": "Usually SINGLE_TABLE with a discriminator and per-type CHECK constraints if subtypes differ by a few fields; JOINED if subtypes have many distinct, required fields and polymorphic queries are rare.",
+        "followUp": "How do you enforce required subtype fields in SINGLE_TABLE?"
+       },
+       {
+        "q": "When would you use @MappedSuperclass?",
+        "a": "To share common mapped fields (id, audit fields, version) across unrelated entities without polymorphic queries or a parent table.",
+        "followUp": "How is it different from @Inheritance?"
+       }
+      ],
+      "quiz": [
+       {
+        "q": "Which strategy avoids joins when querying all payment types?",
+        "right": "SINGLE_TABLE",
+        "wrong": [
+         "JOINED",
+         "TABLE_PER_CLASS",
+         "@ManyToMany"
+        ],
+        "why": "Everything is in one table."
+       },
+       {
+        "q": "You want id and createdAt in every entity without a shared table. Use…",
+        "right": "@MappedSuperclass",
+        "wrong": [
+         "@Inheritance(JOINED)",
+         "@Embeddable on each field",
+         "@Entity on the base class"
+        ],
+        "why": "It copies mapped fields into each subclass's table."
+       }
+      ]
+     }
     },
     {
      "id": "jpa-auditing",
@@ -862,7 +2458,8 @@
         "Hibernate Envers only",
         "The controller"
        ],
-       "why": "It usually reads the current user from Spring Security."
+       "why": "It usually reads the current user from Spring Security.",
+       "hint": "It's the bean that answers 'who's doing this?'."
       },
       {
        "q": "Why do soft deletes complicate unique constraints?",
@@ -872,9 +2469,92 @@
         "Unique constraints are dropped",
         "They don't"
        ],
-       "why": "Use partial unique indexes on live rows."
+       "why": "Use partial unique indexes on live rows.",
+       "hint": "The old row still occupies the unique value."
       }
-     ]
+     ],
+     "beginner": {
+      "steps": [
+       "Enable JPA auditing with @EnableJpaAuditing.",
+       "Add @CreatedDate, @LastModifiedDate, @CreatedBy, @LastModifiedBy fields.",
+       "An AuditorAware bean tells Spring who the current user is.",
+       "Soft delete marks rows deleted (deleted_at) instead of removing them.",
+       "Every query must then exclude deleted rows, and unique constraints need care."
+      ],
+      "terms": [
+       {
+        "term": "Auditing",
+        "means": "Recording who changed what and when."
+       },
+       {
+        "term": "AuditorAware",
+        "means": "The bean that returns the current user for auditing."
+       },
+       {
+        "term": "Soft delete",
+        "means": "Marking a row as deleted instead of removing it."
+       },
+       {
+        "term": "Lifecycle callback",
+        "means": "@PrePersist, @PreUpdate hooks on entities."
+       }
+      ],
+      "mixup": {
+       "myth": "Soft delete is always safer than hard delete.",
+       "truth": "It keeps data, but every query must filter deleted rows, unique constraints break (the deleted row still holds the value), tables grow forever, and 'deleted' personal data may still need real erasure."
+      }
+     },
+     "advanced": {
+      "tradeoffs": [
+       "Audit columns are cheap; full history needs a separate audit table or Envers.",
+       "Soft deletes make restores easy but complicate every query and constraint.",
+       "Partial unique indexes (WHERE deleted_at IS NULL) fix uniqueness with soft deletes."
+      ],
+      "numbers": [
+       "@SQLRestriction(\"deleted_at IS NULL\") (Hibernate 6.3+) hides soft-deleted rows automatically.",
+       "Bulk JPQL updates skip auditing callbacks; set audit fields manually."
+      ],
+      "story": {
+       "title": "A deleted email that blocked re-signup",
+       "broke": "Users were soft-deleted, but the unique index on email still included them. People who deleted their account couldn't sign up again.",
+       "found": "Support tickets said 'email already in use' for deleted accounts.",
+       "fixed": "The unique index became partial (WHERE deleted_at IS NULL), and deletion now also anonymises personal data."
+      },
+      "interview": [
+       {
+        "q": "How do you add auditing to JPA entities?",
+        "a": "@EnableJpaAuditing, audit annotations on a base @MappedSuperclass, an AuditorAware reading the security context, and Hibernate Envers or an audit table if you need full history.",
+        "followUp": "How do you audit bulk updates?"
+       },
+       {
+        "q": "What are the trade-offs of soft deletes?",
+        "a": "Easy restore and history, but every query needs filtering, unique constraints need partial indexes, storage grows, and legal deletion may still require real removal or anonymisation.",
+        "followUp": "How would you implement GDPR erasure with soft deletes?"
+       }
+      ],
+      "quiz": [
+       {
+        "q": "@CreatedBy stays null for every row. What's missing?",
+        "right": "An AuditorAware bean",
+        "wrong": [
+         "@Version",
+         "A unique index",
+         "FetchType.LAZY"
+        ],
+        "why": "Spring needs AuditorAware to know the current user."
+       },
+       {
+        "q": "After soft-deleting a user, the same email can't register again. Fix?",
+        "right": "Make the unique index partial on non-deleted rows",
+        "wrong": [
+         "Drop the unique index",
+         "Hard delete everyone",
+         "Use a bigger column"
+        ],
+        "why": "A partial index ignores soft-deleted rows."
+       }
+      ]
+     }
     },
     {
      "id": "jpa-limits",
@@ -903,7 +2583,8 @@
         "The second-level cache",
         "Cascade ALL"
        ],
-       "why": "The database aggregates far better than Java loops."
+       "why": "The database aggregates far better than Java loops.",
+       "hint": "Window functions and monthly totals are plain SQL's home ground."
       },
       {
        "q": "What does Spring Data JDBC deliberately leave out?",
@@ -913,9 +2594,92 @@
         "Transactions",
         "SQL"
        ],
-       "why": "That's what makes it simpler and more predictable."
+       "why": "That's what makes it simpler and more predictable.",
+       "hint": "It deliberately leaves out the magic JPA adds."
       }
-     ]
+     ],
+     "beginner": {
+      "steps": [
+       "JPA shines for loading, changing and saving aggregates with business rules.",
+       "It struggles with reports, bulk updates, complex SQL and huge result sets.",
+       "For those, use plain SQL: JdbcClient, jOOQ or native queries mapped to DTOs.",
+       "Spring Data JDBC is a simpler alternative: no lazy loading, no persistence context, no dirty checking.",
+       "Many apps mix them: JPA for the domain, SQL for reading and reporting."
+      ],
+      "terms": [
+       {
+        "term": "JdbcClient",
+        "means": "Spring's fluent API for plain SQL."
+       },
+       {
+        "term": "jOOQ",
+        "means": "A type-safe SQL builder generated from your schema."
+       },
+       {
+        "term": "Spring Data JDBC",
+        "means": "Repositories without JPA's persistence context."
+       },
+       {
+        "term": "CQRS-lite",
+        "means": "Using different tools for writes and reads."
+       }
+      ],
+      "mixup": {
+       "myth": "Using two data-access styles in one app is bad practice.",
+       "truth": "Using the right tool per job is normal: JPA for rich domain writes, SQL for reports and bulk work. Keep each style's boundary clear and the transaction rules consistent."
+      }
+     },
+     "advanced": {
+      "tradeoffs": [
+       "JPA reduces CRUD code but adds hidden behaviour; plain SQL is explicit but more code.",
+       "jOOQ gives type safety for SQL at the cost of code generation and licensing for some databases.",
+       "Spring Data JDBC is predictable but needs explicit saves of whole aggregates."
+      ],
+      "numbers": [
+       "A reporting query in SQL with window functions is often 10× shorter than its JPA equivalent.",
+       "Bulk UPDATE in SQL touches a million rows in one statement; via entities, a million loads and updates."
+      ],
+      "story": {
+       "title": "The report that took 40 minutes",
+       "broke": "A monthly revenue report loaded every order entity for the month and summed in Java. It took 40 minutes and held a connection throughout.",
+       "found": "Profiling showed millions of entity loads and dirty-checking overhead.",
+       "fixed": "The report became one SQL query with GROUP BY and window functions via JdbcClient, returning DTOs in 3 seconds."
+      },
+      "interview": [
+       {
+        "q": "When would you not use JPA?",
+        "a": "Reporting and analytics, bulk updates and imports, complex SQL (window functions, CTEs, upserts), streaming large result sets, and simple services where a persistence context adds nothing.",
+        "followUp": "How do you keep transactions consistent when mixing JPA and JdbcClient?"
+       },
+       {
+        "q": "Spring Data JPA or Spring Data JDBC?",
+        "a": "JPA for rich domains needing lazy loading, dirty checking and inheritance; JDBC for simpler, explicit aggregates where you want predictable SQL and no persistence-context magic.",
+        "followUp": "What does Spring Data JDBC do when you save an aggregate?"
+       }
+      ],
+      "quiz": [
+       {
+        "q": "A monthly revenue report with window functions. Best tool?",
+        "right": "Plain SQL via JdbcClient or jOOQ returning DTOs",
+        "wrong": [
+         "Load entities and sum in Java",
+         "A JPA Specification",
+         "The L2 cache"
+        ],
+        "why": "Set-based SQL does reporting far better than entity loading."
+       },
+       {
+        "q": "Which does Spring Data JDBC intentionally not have?",
+        "right": "Lazy loading and dirty checking",
+        "wrong": [
+         "Repositories",
+         "Transactions",
+         "Query methods"
+        ],
+        "why": "It trades JPA's magic for predictable, explicit behaviour."
+       }
+      ]
+     }
     }
    ]
   }

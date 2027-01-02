@@ -1,6 +1,6 @@
 {
  "format": 1,
- "version": 10,
+ "version": 13,
  "tracks": [
   {
    "id": "java",
@@ -13,7 +13,7 @@
    ],
    "blurb": "The language from first program to JVM internals, concurrency, performance and production.",
    "file": "java_tutorial.json",
-   "version": 1,
+   "version": 2,
    "topics": 84
   },
   {
@@ -27,7 +27,7 @@
    ],
    "blurb": "Build production services the way most Java teams do: beans, REST, data, security, testing and what happens inside.",
    "file": "tutorials/spring.json",
-   "version": 1,
+   "version": 2,
    "topics": 27
   },
   {
@@ -68,7 +68,7 @@
    ],
    "blurb": "Map Java objects to tables with Spring Data JPA, and understand the persistence context, fetching and performance traps.",
    "file": "tutorials/jpa.json",
-   "version": 1,
+   "version": 2,
    "topics": 21
   },
   {
@@ -250,7 +250,7 @@
    ],
    "blurb": "Write tests that catch real bugs and stay fast: unit, integration and contract tests, test doubles, TDD, mutation testing and testing in production.",
    "file": "tutorials/testing.json",
-   "version": 1,
+   "version": 2,
    "topics": 15
   },
   {

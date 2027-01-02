@@ -1,6 +1,6 @@
 {
  "format": 1,
- "version": 1,
+ "version": 2,
  "chapters": [
   {
    "id": "sb-basics",
@@ -36,7 +36,8 @@
         "@Bean and @Autowired",
         "@Transactional and @Async"
        ],
-       "why": "It's a convenience annotation for those three."
+       "why": "It's a convenience annotation for those three.",
+       "hint": "It's a shortcut for three annotations: configuration, auto-configuration and scanning."
       },
       {
        "q": "Where does component scanning start by default?",
@@ -46,9 +47,92 @@
         "src/main/resources",
         "Only classes listed in application.yml"
        ],
-       "why": "That's why the main class sits in the root package."
+       "why": "That's why the main class sits in the root package.",
+       "hint": "Classes in a package above the main class aren't found."
       }
-     ]
+     ],
+     "beginner": {
+      "steps": [
+       "Spring is a framework that creates your objects and wires them together.",
+       "Spring Boot adds sensible defaults so a working app needs almost no setup.",
+       "Add a starter (spring-boot-starter-web) and Boot configures Tomcat, JSON and MVC for you.",
+       "The class with @SpringBootApplication is where scanning for your components starts.",
+       "java -jar app.jar runs everything: no separate application server needed."
+      ],
+      "terms": [
+       {
+        "term": "Framework",
+        "means": "Code that calls your code and provides the structure."
+       },
+       {
+        "term": "Starter",
+        "means": "One dependency that brings a set of libraries and defaults."
+       },
+       {
+        "term": "Auto-configuration",
+        "means": "Boot setting up beans for you based on what's on the classpath."
+       },
+       {
+        "term": "Component scan",
+        "means": "Finding your @Component, @Service, @Controller classes."
+       }
+      ],
+      "mixup": {
+       "myth": "Spring Boot is a different framework from Spring.",
+       "truth": "Boot is Spring with opinionated defaults and auto-configuration on top. Everything underneath (the container, MVC, transactions) is regular Spring, and you can override any default."
+      }
+     },
+     "advanced": {
+      "tradeoffs": [
+       "Defaults get you running fast, but every default is behaviour you now depend on; learn what you're accepting.",
+       "Starters keep dependency versions aligned; overriding versions by hand can break compatibility.",
+       "Putting the main class in a deep package hides components in sibling packages from scanning."
+      ],
+      "numbers": [
+       "A small Boot web app usually starts in 1–3 s on a laptop; big ones take 10–30 s.",
+       "The Boot BOM manages hundreds of dependency versions so they're tested together."
+      ],
+      "story": {
+       "title": "The controller that returned 404",
+       "broke": "A team added OrderController in com.shop.api while the main class lived in com.shop.app. Every /orders call returned 404.",
+       "found": "The startup log showed no mapping for /orders; the controller was never scanned.",
+       "fixed": "They moved the main class to the root package com.shop, so scanning covers every module."
+      },
+      "interview": [
+       {
+        "q": "What does Spring Boot add on top of Spring?",
+        "a": "Auto-configuration based on the classpath, starters for aligned dependencies, externalised configuration, an embedded server, Actuator for operations, and a runnable jar.",
+        "followUp": "How do you see which auto-configurations applied?"
+       },
+       {
+        "q": "How does Boot decide to configure something like a DataSource?",
+        "a": "Conditions: it's on the classpath, properties are set, and you haven't defined your own bean (@ConditionalOnMissingBean). Your own bean replaces the default.",
+        "followUp": "What happens if you define your own DataSource bean?"
+       }
+      ],
+      "quiz": [
+       {
+        "q": "A new @Service in a package outside the main class's package isn't found. Simplest fix?",
+        "right": "Move the main class to a common root package",
+        "wrong": [
+         "Add @Autowired everywhere",
+         "Restart with --debug",
+         "Mark the service @Primary"
+        ],
+        "why": "Scanning starts from the main class's package downwards."
+       },
+       {
+        "q": "You add spring-boot-starter-data-jpa but set no database properties. What usually happens at startup?",
+        "right": "Boot tries to configure a DataSource and fails (or uses an embedded DB if one is on the classpath)",
+        "wrong": [
+         "Nothing; JPA waits until first use",
+         "Boot silently disables JPA",
+         "The app starts without a database"
+        ],
+        "why": "Auto-configuration reacts to the classpath, so missing settings show up at startup."
+       }
+      ]
+     }
     },
     {
      "id": "sb-ioc",
@@ -77,7 +161,8 @@
         "Request",
         "Thread"
        ],
-       "why": "One shared instance, so keep beans stateless."
+       "why": "One shared instance, so keep beans stateless.",
+       "hint": "Think 'one per container'."
       },
       {
        "q": "What creates the proxies behind @Transactional?",
@@ -87,10 +172,93 @@
         "The JVM",
         "Hibernate"
        ],
-       "why": "Post-processors can return a proxy in place of the original bean."
+       "why": "Post-processors can return a proxy in place of the original bean.",
+       "hint": "Something processes every bean after it's created and can wrap it."
       }
      ],
-     "picture": "scan @Component + @Bean ─▶ BeanDefinitions ─▶ BeanFactoryPostProcessors\n        ─▶ create beans (dependency order) ─▶ inject ─▶ BeanPostProcessors (proxies) ─▶ ready"
+     "picture": "scan @Component + @Bean ─▶ BeanDefinitions ─▶ BeanFactoryPostProcessors\n        ─▶ create beans (dependency order) ─▶ inject ─▶ BeanPostProcessors (proxies) ─▶ ready",
+     "beginner": {
+      "steps": [
+       "Instead of writing new OrderService(new OrderRepository()), you let Spring build objects.",
+       "Spring keeps them in a container called the application context; each managed object is a bean.",
+       "You declare beans with @Component/@Service or with @Bean methods.",
+       "By default each bean is a singleton: one shared instance for the whole app.",
+       "Spring can wrap beans in proxies to add behaviour like transactions or caching."
+      ],
+      "terms": [
+       {
+        "term": "IoC (Inversion of Control)",
+        "means": "The framework creates and connects objects, not your code."
+       },
+       {
+        "term": "Bean",
+        "means": "An object created and managed by Spring."
+       },
+       {
+        "term": "Application context",
+        "means": "The container holding all beans."
+       },
+       {
+        "term": "Proxy",
+        "means": "A wrapper object that adds behaviour around calls to a bean."
+       }
+      ],
+      "mixup": {
+       "myth": "A singleton bean can safely keep per-request data in its fields.",
+       "truth": "One singleton instance serves every request at the same time. Fields holding request data are shared and race. Keep request state in parameters or local variables."
+      }
+     },
+     "advanced": {
+      "tradeoffs": [
+       "The container gives consistent wiring and lifecycle, but hides construction; keep ordinary calculations as plain objects.",
+       "Singletons are cheap and fast; prototype or request scopes add overhead and subtle proxy rules.",
+       "Proxies add features without code changes, but only for calls that go through the proxy."
+      ],
+      "numbers": [
+       "A typical service has hundreds to thousands of beans; most are created by auto-configuration.",
+       "Bean creation happens once at startup; per-request cost is just the method call (plus proxy logic)."
+      ],
+      "story": {
+       "title": "Orders mixed between customers",
+       "broke": "A service stored the current customer in a field of a singleton @Service to 'avoid passing it around'. Under load, customers saw each other's cart totals.",
+       "found": "Bug reports only happened at peak traffic with concurrent requests.",
+       "fixed": "The field was removed; the customer id is passed as a parameter, and a code review rule bans mutable fields in singleton beans."
+      },
+      "interview": [
+       {
+        "q": "What is a Spring bean and what's its default scope?",
+        "a": "An object whose creation, wiring and lifecycle the container manages. Default scope is singleton: one instance per context, shared by all callers, so it must be thread-safe.",
+        "followUp": "When would you use prototype scope?"
+       },
+       {
+        "q": "How does @Transactional work under the hood?",
+        "a": "A BeanPostProcessor wraps the bean in a proxy; calls through the proxy start or join a transaction, call the real method, then commit or roll back.",
+        "followUp": "Why doesn't it work when a method calls another method of the same class?"
+       }
+      ],
+      "quiz": [
+       {
+        "q": "Two requests at once use a singleton with a mutable 'currentUser' field. What happens?",
+        "right": "They can overwrite each other's value",
+        "wrong": [
+         "Spring makes a copy per request",
+         "The second request waits",
+         "Spring throws an error at startup"
+        ],
+        "why": "One shared instance means shared fields."
+       },
+       {
+        "q": "Where should an object that just formats prices live?",
+        "right": "Often a plain object or static method; it doesn't need to be a bean",
+        "wrong": [
+         "It must be a @Service",
+         "It must be a request-scoped bean",
+         "In a @Configuration class only"
+        ],
+        "why": "Use the container where it adds value, not for every class."
+       }
+      ]
+     }
     },
     {
      "id": "sb-di",
@@ -119,7 +287,8 @@
         "It's faster at run time",
         "It avoids proxies"
        ],
-       "why": "And tests can call the constructor directly."
+       "why": "And tests can call the constructor directly.",
+       "hint": "What's visible, required and can't change later?"
       },
       {
        "q": "Two beans implement Notifier and neither is @Primary or qualified. Injecting Notifier…",
@@ -129,9 +298,92 @@
         "Injects null",
         "Injects both"
        ],
-       "why": "Unless the parameter name matches a bean name, Spring can't choose."
+       "why": "Unless the parameter name matches a bean name, Spring can't choose.",
+       "hint": "Spring finds two candidates and no tie-breaker."
       }
-     ]
+     ],
+     "beginner": {
+      "steps": [
+       "OrderService needs a PaymentClient.",
+       "Declare it as a constructor parameter: OrderService(PaymentClient client).",
+       "Spring sees the constructor and passes in the PaymentClient bean.",
+       "Mark the field final; it's set once and never null.",
+       "If two beans fit, choose with @Primary or @Qualifier, or Spring refuses to start."
+      ],
+      "terms": [
+       {
+        "term": "Dependency injection",
+        "means": "Receiving collaborators from outside instead of creating them."
+       },
+       {
+        "term": "Constructor injection",
+        "means": "Dependencies passed through the constructor."
+       },
+       {
+        "term": "@Qualifier",
+        "means": "Names which bean to use when several match."
+       },
+       {
+        "term": "Circular dependency",
+        "means": "A needs B and B needs A."
+       }
+      ],
+      "mixup": {
+       "myth": "Field injection with @Autowired is just as good and shorter.",
+       "truth": "Field injection hides dependencies, allows half-built objects, prevents final fields and makes plain unit tests harder. Constructor injection makes every dependency visible and required."
+      }
+     },
+     "advanced": {
+      "tradeoffs": [
+       "Constructor injection shows when a class has too many dependencies (a design smell) instead of hiding it.",
+       "A circular dependency is usually a responsibility problem; fix the design rather than using @Lazy or setter injection.",
+       "@Qualifier by name is explicit; @Primary sets a default that can surprise readers."
+      ],
+      "numbers": [
+       "Spring Boot 2.6+ forbids circular references by default.",
+       "With a single constructor, @Autowired isn't needed on it."
+      ],
+      "story": {
+       "title": "The cycle that only broke in production",
+       "broke": "OrderService and InvoiceService called each other and were wired with field injection. After an upgrade, the app failed to start with a circular reference error on deploy.",
+       "found": "The startup log showed the cycle: orderService → invoiceService → orderService.",
+       "fixed": "They extracted the shared logic into a PricingService both depend on, removing the cycle instead of allowing it."
+      },
+      "interview": [
+       {
+        "q": "Why is constructor injection preferred?",
+        "a": "Dependencies are explicit and final, the object is always fully built, it's easy to construct in tests without Spring, and too many parameters reveal a class doing too much.",
+        "followUp": "How do you test such a class without Spring?"
+       },
+       {
+        "q": "How do you resolve a circular dependency?",
+        "a": "Treat it as a design problem: extract the shared responsibility into a third bean, or have one side publish an event instead of calling the other. Avoid allow-circular-references and @Lazy as permanent fixes.",
+        "followUp": "When might an event be the right answer?"
+       }
+      ],
+      "quiz": [
+       {
+        "q": "Two EmailSender beans exist and a service injects EmailSender. What happens at startup?",
+        "right": "It fails: no unique bean to inject",
+        "wrong": [
+         "Spring picks one at random",
+         "Both are injected",
+         "The first one alphabetically wins"
+        ],
+        "why": "Ambiguity must be resolved with @Primary or @Qualifier."
+       },
+       {
+        "q": "A class has 11 constructor parameters. What does it suggest?",
+        "right": "It has too many responsibilities and should be split",
+        "wrong": [
+         "Switch to field injection to hide them",
+         "Use setter injection",
+         "Make them all @Lazy"
+        ],
+        "why": "Constructor injection makes an overloaded class obvious."
+       }
+      ]
+     }
     },
     {
      "id": "sb-config",
@@ -160,7 +412,8 @@
         "Whichever is longer",
         "Startup fails"
        ],
-       "why": "External sources override packaged defaults."
+       "why": "External sources override packaged defaults.",
+       "hint": "Think about the last word when several sources disagree."
       },
       {
        "q": "Main benefit of @ConfigurationProperties over @Value?",
@@ -170,10 +423,93 @@
         "It reads secrets from Vault",
         "It hot-reloads"
        ],
-       "why": "Bad config fails at startup with a clear message."
+       "why": "Bad config fails at startup with a clear message.",
+       "hint": "Types, groups and checks at startup."
       }
      ],
-     "lang": "java"
+     "lang": "java",
+     "beginner": {
+      "steps": [
+       "Settings live outside the code: application.yml, environment variables, command-line arguments.",
+       "Profiles switch groups of settings: application-prod.yml is used when the prod profile is active.",
+       "Later sources override earlier ones: an environment variable beats application.yml.",
+       "Group related settings in a typed class with @ConfigurationProperties.",
+       "Validate them at startup (@Validated, @NotBlank) so a missing value fails fast."
+      ],
+      "terms": [
+       {
+        "term": "Externalised configuration",
+        "means": "Settings kept outside the code, changeable per environment."
+       },
+       {
+        "term": "Profile",
+        "means": "A named set of settings, like dev or prod."
+       },
+       {
+        "term": "@ConfigurationProperties",
+        "means": "A typed class bound to a group of properties."
+       },
+       {
+        "term": "Relaxed binding",
+        "means": "payment.api-key, PAYMENT_APIKEY and paymentApiKey all match."
+       }
+      ],
+      "mixup": {
+       "myth": "Put a dummy secret as the default so the app always starts.",
+       "truth": "A dummy default hides missing configuration until production calls fail. Make required secrets required: the app should refuse to start without them."
+      }
+     },
+     "advanced": {
+      "tradeoffs": [
+       "Typed properties are checked and documented; @Value strings are quick but scattered and unvalidated.",
+       "Profiles are handy for environment differences, but too many profile combinations become hard to reason about.",
+       "Secrets belong in a secrets manager or environment, never in committed files."
+      ],
+      "numbers": [
+       "Precedence (simplified): command line > environment variables > profile files > application.yml.",
+       "Constructor-bound @ConfigurationProperties need @EnableConfigurationProperties or @ConfigurationPropertiesScan."
+      ],
+      "story": {
+       "title": "Prod ran with the sandbox key",
+       "broke": "application.yml had payment.key: test-key as a default. A missing environment variable in production went unnoticed and every real payment went to the provider's sandbox for two hours.",
+       "found": "Revenue dashboards showed payments 'succeeding' with no money arriving.",
+       "fixed": "The default was removed, PaymentProperties got @Validated with @NotBlank, and the app now fails to start without a real key."
+      },
+      "interview": [
+       {
+        "q": "@Value or @ConfigurationProperties?",
+        "a": "@ConfigurationProperties for anything beyond one or two values: typed, grouped, validated at startup, IDE-documented, and easy to test. @Value for a single simple value.",
+        "followUp": "How do you make a property required?"
+       },
+       {
+        "q": "How do you manage configuration across dev, staging and prod?",
+        "a": "Shared defaults in application.yml, environment differences via profiles or environment variables, secrets from a secrets manager, and validation so missing values fail at startup.",
+        "followUp": "Where should a database password come from in Kubernetes?"
+       }
+      ],
+      "quiz": [
+       {
+        "q": "A required API key is missing in production. What's the best outcome?",
+        "right": "The app fails to start with a clear validation error",
+        "wrong": [
+         "It starts with a placeholder and fails on first call",
+         "It logs a warning and continues",
+         "It uses the dev key"
+        ],
+        "why": "Failing fast at startup is cheaper than failing in front of users."
+       },
+       {
+        "q": "SERVER_PORT=9090 is set and application.yml says server.port: 8080. Which port?",
+        "right": "9090",
+        "wrong": [
+         "8080",
+         "Both",
+         "A random port"
+        ],
+        "why": "Environment variables override application files."
+       }
+      ]
+     }
     }
    ]
   },
@@ -211,7 +547,8 @@
         "Tomcat",
         "Hibernate"
        ],
-       "why": "DispatcherServlet picks a converter by Content-Type."
+       "why": "DispatcherServlet picks a converter by Content-Type.",
+       "hint": "Jackson does the JSON work, through a converter."
       },
       {
        "q": "Best response for a successful POST that creates an order?",
@@ -221,9 +558,92 @@
         "204 No Content",
         "302 Found"
        ],
-       "why": "It tells the client the new resource's URL."
+       "why": "It tells the client the new resource's URL.",
+       "hint": "Something was created: which status, and where does it live?"
       }
-     ]
+     ],
+     "beginner": {
+      "steps": [
+       "A @RestController class handles HTTP requests.",
+       "@GetMapping(\"/orders/{id}\") maps a URL to a method; @PathVariable reads the id.",
+       "@RequestBody CreateOrder body turns incoming JSON into a Java object.",
+       "The method returns an object and Spring turns it into JSON.",
+       "Use a dedicated request class (DTO) for input and another for output, not your database entity."
+      ],
+      "terms": [
+       {
+        "term": "@RestController",
+        "means": "A class whose methods return response bodies, usually JSON."
+       },
+       {
+        "term": "@PathVariable / @RequestParam",
+        "means": "Values from the URL path / query string."
+       },
+       {
+        "term": "DTO",
+        "means": "A simple object shaped for the API, separate from entities."
+       },
+       {
+        "term": "ResponseEntity",
+        "means": "Lets you set status and headers explicitly."
+       }
+      ],
+      "mixup": {
+       "myth": "Accepting the JPA entity as @RequestBody saves code.",
+       "truth": "Then callers can set fields they shouldn't (id, price, ownerId) and your database shape becomes your API. Bind purpose-built request DTOs and map them deliberately."
+      }
+     },
+     "advanced": {
+      "tradeoffs": [
+       "DTOs add mapping code but protect your API from entity changes and over-posting.",
+       "Returning entities can trigger lazy loading and leak internal fields.",
+       "Unbounded list endpoints are risky; page them and set an explicit order."
+      ],
+      "numbers": [
+       "A simple JSON endpoint in Boot adds only a millisecond or so of framework overhead.",
+       "Return 201 Created with a Location header for POST that creates a resource."
+      ],
+      "story": {
+       "title": "Customers upgraded themselves to admin",
+       "broke": "A profile update endpoint bound the User entity directly. Someone added \"role\": \"ADMIN\" to the JSON and became an administrator.",
+       "found": "An audit found role changes made through the profile endpoint.",
+       "fixed": "The endpoint now binds an UpdateProfile DTO with only name and phone, and the user id comes from the authenticated principal, never the body."
+      },
+      "interview": [
+       {
+        "q": "Why use DTOs instead of entities in controllers?",
+        "a": "Control over which fields are accepted (no mass assignment), stable API contracts independent of the schema, no accidental lazy loading or leaked fields, and clear validation rules per operation.",
+        "followUp": "How do you keep mapping code manageable?"
+       },
+       {
+        "q": "How should a controller know which user owns the request?",
+        "a": "From the authenticated principal supplied by Spring Security, not from an id in the path or body. Check that the resource belongs to that user before acting.",
+        "followUp": "What vulnerability does this prevent?"
+       }
+      ],
+      "quiz": [
+       {
+        "q": "PUT /users/me with {\"name\":\"A\",\"isAdmin\":true} makes the caller an admin. Root cause?",
+        "right": "The endpoint binds a class exposing fields callers shouldn't set",
+        "wrong": [
+         "Missing @Transactional",
+         "Wrong HTTP method",
+         "JSON is not validated for size"
+        ],
+        "why": "A narrow request DTO decides which fields are caller-controlled."
+       },
+       {
+        "q": "GET /orders returns 80,000 rows and times out. Best change?",
+        "right": "Page the results with a maximum size and a fixed sort",
+        "wrong": [
+         "Increase the timeout",
+         "Return XML instead",
+         "Cache the whole list forever"
+        ],
+        "why": "Bounded, ordered responses keep list endpoints fast and predictable."
+       }
+      ]
+     }
     },
     {
      "id": "sb-validation",
@@ -252,7 +672,8 @@
         "500 error",
         "The field becomes null"
        ],
-       "why": "@Valid is what triggers validation of the body."
+       "why": "@Valid is what triggers validation of the body.",
+       "hint": "Something has to tell Spring to check the body."
       },
       {
        "q": "How do you validate each element of a List in a request?",
@@ -262,9 +683,92 @@
         "It happens automatically",
         "Use a for loop in the controller"
        ],
-       "why": "Container element constraints cascade into the list."
+       "why": "Container element constraints cascade into the list.",
+       "hint": "The rule has to be on each element, not only the list."
       }
-     ]
+     ],
+     "beginner": {
+      "steps": [
+       "Put rules on the request class: @NotBlank name, @Email email, @Positive quantity.",
+       "Add @Valid before @RequestBody so Spring checks them.",
+       "Invalid input is rejected with 400 before your method runs.",
+       "Return clear field errors so the client can show them.",
+       "Keep business rules (enough stock, allowed status change) in the service, not in annotations."
+      ],
+      "terms": [
+       {
+        "term": "Bean Validation",
+        "means": "The standard annotations like @NotNull, @Size, @Email."
+       },
+       {
+        "term": "@Valid",
+        "means": "Triggers validation of the annotated object."
+       },
+       {
+        "term": "Constraint violation",
+        "means": "A value that breaks a rule."
+       },
+       {
+        "term": "Transport validation",
+        "means": "Checks on input shape, done at the entry point."
+       }
+      ],
+      "mixup": {
+       "myth": "Validation annotations alone protect the API.",
+       "truth": "They only run when something triggers them (@Valid on the parameter, or @Validated on the class for method parameters). Without it, annotated fields are just comments."
+      }
+     },
+     "advanced": {
+      "tradeoffs": [
+       "Annotations cover shape and format cheaply; cross-field and business rules need code.",
+       "Distinguish missing, null and empty when they mean different things (e.g. PATCH: absent = unchanged, null = clear).",
+       "Detailed field errors help clients but shouldn't reveal internals."
+      ],
+      "numbers": [
+       "Bean Validation runs in microseconds per object.",
+       "Limit string lengths and list sizes to bound memory and database work."
+      ],
+      "story": {
+       "title": "Orders with zero items",
+       "broke": "The CreateOrder record had @NotEmpty on items, but the controller lacked @Valid. Empty orders reached the database and broke invoicing.",
+       "found": "Invoices failed with 'no lines'; the API had accepted empty orders for weeks.",
+       "fixed": "@Valid was added, a test posts invalid bodies through MockMvc and asserts 400, and business checks moved into the order service too."
+      },
+      "interview": [
+       {
+        "q": "Where does validation belong?",
+        "a": "Format and shape at the boundary (Bean Validation on request DTOs with @Valid); business rules in the service that owns the operation; invariants also in the database (constraints).",
+        "followUp": "Why not just rely on the database constraints?"
+       },
+       {
+        "q": "How do you handle PATCH where a field can be absent, null or a value?",
+        "a": "Use a representation that distinguishes them (JsonNullable, Optional wrappers, or a JSON Merge Patch document) so absent means 'leave unchanged' and null means 'clear'.",
+        "followUp": "What goes wrong if you use a plain DTO?"
+       }
+      ],
+      "quiz": [
+       {
+        "q": "A test calls the controller method directly with a blank name and gets no error. Why?",
+        "right": "Validation runs in Spring's request handling, not on a direct method call",
+        "wrong": [
+         "The annotation is broken",
+         "Blank strings are valid",
+         "Records can't be validated"
+        ],
+        "why": "Test through MockMvc (or a real request) to exercise binding and validation."
+       },
+       {
+        "q": "'Quantity must not exceed stock' belongs where?",
+        "right": "In the service that reserves stock",
+        "wrong": [
+         "A @Max annotation on the DTO",
+         "The controller's path mapping",
+         "The JSON serializer"
+        ],
+        "why": "It depends on live data, so it's a business rule, not a format rule."
+       }
+      ]
+     }
     },
     {
      "id": "sb-errors",
@@ -293,7 +797,8 @@
         "application.yml",
         "A servlet filter"
        ],
-       "why": "One place, consistent responses."
+       "why": "One place, consistent responses.",
+       "hint": "One class, applied to every controller."
       },
       {
        "q": "What media type does RFC 9457 define for error bodies?",
@@ -303,9 +808,92 @@
         "text/plain",
         "application/json-error"
        ],
-       "why": "ProblemDetail is Spring's model of it."
+       "why": "ProblemDetail is Spring's model of it.",
+       "hint": "The standard's media type ends in '+json'."
       }
-     ]
+     ],
+     "beginner": {
+      "steps": [
+       "Something fails: not found, invalid input, conflict.",
+       "Throw a meaningful exception in the service (OrderNotFoundException).",
+       "A @RestControllerAdvice class maps exceptions to HTTP responses in one place.",
+       "Return Spring's ProblemDetail: status, title, detail and a stable type.",
+       "Never return stack traces or SQL; log them with a trace id instead."
+      ],
+      "terms": [
+       {
+        "term": "@RestControllerAdvice",
+        "means": "A class that handles exceptions for all controllers."
+       },
+       {
+        "term": "ProblemDetail",
+        "means": "Spring's class for RFC 9457 error bodies."
+       },
+       {
+        "term": "@ExceptionHandler",
+        "means": "A method that turns an exception into a response."
+       },
+       {
+        "term": "Trace id",
+        "means": "An id linking the error to logs."
+       }
+      ],
+      "mixup": {
+       "myth": "@RestControllerAdvice catches every error in the app.",
+       "truth": "It handles exceptions thrown from controllers. Errors in servlet filters, including Spring Security's 401/403, happen before controllers and need the security entry point and access-denied handler."
+      }
+     },
+     "advanced": {
+      "tradeoffs": [
+       "A central handler keeps errors consistent, but overly generic mapping (everything → 500) hides client mistakes.",
+       "Enable spring.mvc.problemdetails.enabled (or extend ResponseEntityExceptionHandler) for built-in errors in the same format.",
+       "Keep an established public error format if clients depend on it."
+      ],
+      "numbers": [
+       "Map not found → 404, validation → 400, conflicts → 409, unexpected → 500.",
+       "Include the trace id in the response so support can find the logs."
+      ],
+      "story": {
+       "title": "Two different error formats",
+       "broke": "Controllers returned ProblemDetail, but authentication failures returned Spring Security's default HTML and 401s with empty bodies. The mobile app crashed parsing them.",
+       "found": "Crash reports only came from expired sessions, which failed in the security filter.",
+       "fixed": "They configured an AuthenticationEntryPoint and AccessDeniedHandler that write ProblemDetail JSON, so every error has one shape."
+      },
+      "interview": [
+       {
+        "q": "How do you design error handling in a Spring Boot API?",
+        "a": "Domain exceptions in services, one @RestControllerAdvice mapping them to ProblemDetail with stable types, built-in MVC errors enabled in the same format, security handlers for 401/403, no internals in bodies, and trace ids.",
+        "followUp": "How do you test the error responses?"
+       },
+       {
+        "q": "Why might a 401 look different from your other errors?",
+        "a": "It's produced by the security filter chain before any controller runs, so controller advice never sees it. Configure the entry point to use the same format.",
+        "followUp": "Where else can errors escape your advice?"
+       }
+      ],
+      "quiz": [
+       {
+        "q": "A validation error returns ProblemDetail but an expired token returns an empty 401. Fix?",
+        "right": "Configure Spring Security's entry point to write the same error body",
+        "wrong": [
+         "Add another @ExceptionHandler",
+         "Catch AuthenticationException in the controller",
+         "Return 200 with an error field"
+        ],
+        "why": "Security errors happen in filters, outside controller advice."
+       },
+       {
+        "q": "An unexpected exception reaches the client with a stack trace. What's the safe response?",
+        "right": "A generic 500 ProblemDetail with a trace id, details only in logs",
+        "wrong": [
+         "The full stack trace for debugging",
+         "A 200 with the message",
+         "The SQL that failed"
+        ],
+        "why": "Hide internals; give support a way to find them."
+       }
+      ]
+     }
     }
    ]
   },
@@ -343,7 +931,8 @@
         "Fails startup",
         "Replaces yours"
        ],
-       "why": "Auto-configuration yields to user-defined beans."
+       "why": "Auto-configuration yields to user-defined beans.",
+       "hint": "Your bean is there, so Boot's isn't needed."
       },
       {
        "q": "How do you see why an auto-configuration didn't apply?",
@@ -353,9 +942,92 @@
         "The GC log",
         "It's not possible"
        ],
-       "why": "It lists each positive and negative match with the reason."
+       "why": "It lists each positive and negative match with the reason.",
+       "hint": "A report lists every condition that matched or didn't."
       }
-     ]
+     ],
+     "beginner": {
+      "steps": [
+       "Boot ships many auto-configuration classes, each guarded by conditions.",
+       "@ConditionalOnClass: configure Jackson only if Jackson is on the classpath.",
+       "@ConditionalOnMissingBean: create an ObjectMapper only if you haven't defined one.",
+       "So your own bean replaces Boot's default, and with it, the default's settings.",
+       "Run with --debug to see which auto-configurations applied and why."
+      ],
+      "terms": [
+       {
+        "term": "Auto-configuration",
+        "means": "Boot's default beans, created when conditions match."
+       },
+       {
+        "term": "Condition",
+        "means": "A rule deciding whether configuration applies."
+       },
+       {
+        "term": "Backing off",
+        "means": "Boot not creating its bean because you defined one."
+       },
+       {
+        "term": "Customizer",
+        "means": "A hook to adjust Boot's bean without replacing it."
+       }
+      ],
+      "mixup": {
+       "myth": "To change one Jackson setting, define your own ObjectMapper bean.",
+       "truth": "That replaces Boot's whole setup, losing its modules and properties (like date handling). Use a customizer bean or spring.jackson.* properties to change just what you need."
+      }
+     },
+     "advanced": {
+      "tradeoffs": [
+       "Narrow customisation keeps Boot's tested defaults; full replacement gives control but you own everything it did.",
+       "@EnableXxx annotations can switch off auto-configuration for that area; know what you're replacing.",
+       "Excluding auto-configurations speeds startup slightly but can surprise future readers."
+      ],
+      "numbers": [
+       "/actuator/conditions shows the same report as --debug at runtime.",
+       "Boot has auto-configuration for well over a hundred technologies."
+      ],
+      "story": {
+       "title": "Dates changed format after adding one bean",
+       "broke": "A developer defined an ObjectMapper bean to enable one feature. All API dates switched from ISO strings to numbers, breaking every client.",
+       "found": "The conditions report showed JacksonAutoConfiguration backed off because of the custom bean.",
+       "fixed": "The bean was replaced with a Jackson2ObjectMapperBuilderCustomizer that enables only the needed feature, keeping Boot's defaults."
+      },
+      "interview": [
+       {
+        "q": "How does Spring Boot auto-configuration work?",
+        "a": "Auto-configuration classes listed in the AutoConfiguration.imports file are evaluated at startup; @Conditional annotations (class present, bean missing, property set) decide what's created; your beans take precedence.",
+        "followUp": "How would you write your own auto-configuration for a shared library?"
+       },
+       {
+        "q": "You need a different connection pool setting. Replace the DataSource bean?",
+        "a": "No: set spring.datasource.hikari.* properties, or use a customizer. Replacing the bean means re-implementing all of Boot's DataSource setup and metrics binding.",
+        "followUp": "When would replacing the bean be justified?"
+       }
+      ],
+      "quiz": [
+       {
+        "q": "You want one extra Jackson module without losing Boot's defaults. Best approach?",
+        "right": "Register the module as a bean or use a builder customizer",
+        "wrong": [
+         "Define a new ObjectMapper from scratch",
+         "Exclude JacksonAutoConfiguration",
+         "Add @EnableWebMvc"
+        ],
+        "why": "Customisers adjust the default instead of replacing it."
+       },
+       {
+        "q": "After adding @EnableWebMvc, Boot's MVC defaults (static resources, converters) vanish. Why?",
+        "right": "It takes over MVC configuration, so Boot's MVC auto-configuration backs off",
+        "wrong": [
+         "It's a bug in Boot",
+         "Static resources are disabled in prod",
+         "It deletes application.yml"
+        ],
+        "why": "Enable annotations replace the defaults Boot would have applied."
+       }
+      ]
+     }
     },
     {
      "id": "sb-lifecycle",
@@ -384,7 +1056,8 @@
         "Before the constructor runs",
         "On the first HTTP request"
        ],
-       "why": "The post-processor returns the proxy instead of the raw bean."
+       "why": "The post-processor returns the proxy instead of the raw bean.",
+       "hint": "Wrapping happens after initialisation."
       },
       {
        "q": "Which event means the application is ready for traffic?",
@@ -394,9 +1067,92 @@
         "ApplicationStartingEvent",
         "ServletRequestHandledEvent"
        ],
-       "why": "It fires after the context is refreshed and runners have run."
+       "why": "It fires after the context is refreshed and runners have run.",
+       "hint": "Which event says 'everything started, take traffic'?"
       }
-     ]
+     ],
+     "beginner": {
+      "steps": [
+       "Spring creates a bean, injects its dependencies, then calls init hooks (@PostConstruct).",
+       "BeanPostProcessors then get a chance to wrap it in a proxy (for @Transactional, @Async, @Cacheable).",
+       "When the context is fully ready, ApplicationReadyEvent fires.",
+       "On shutdown, @PreDestroy hooks run and resources close.",
+       "Scopes decide how many instances: singleton (one), prototype (new each time), request (per HTTP request)."
+      ],
+      "terms": [
+       {
+        "term": "Lifecycle",
+        "means": "The stages a bean goes through from creation to destruction."
+       },
+       {
+        "term": "@PostConstruct",
+        "means": "A method run after dependencies are injected."
+       },
+       {
+        "term": "BeanPostProcessor",
+        "means": "A hook that can modify or wrap every bean."
+       },
+       {
+        "term": "Scope",
+        "means": "How many instances of a bean exist and for how long."
+       }
+      ],
+      "mixup": {
+       "myth": "@PostConstruct is a good place to call other services and load data.",
+       "truth": "At that moment the app isn't ready: proxies may not be applied yet and dependencies might not be fully started. Heavy work there also slows startup. Use ApplicationReadyEvent or a runner."
+      }
+     },
+     "advanced": {
+      "tradeoffs": [
+       "Doing warm-up at startup makes the first requests fast but slows deploys and readiness.",
+       "Prototype beans injected into singletons are created once unless you use a provider or lookup method.",
+       "Request-scoped beans in singletons need scoped proxies; they're easy to misuse."
+      ],
+      "numbers": [
+       "Kubernetes readiness should only pass once ApplicationReadyEvent has fired and warm-up is done.",
+       "Shutdown hooks must finish within the platform's grace period (often 30 s)."
+      ],
+      "story": {
+       "title": "The cache warm-up that ran without transactions",
+       "broke": "A @PostConstruct method called a @Transactional method on the same bean to warm a cache. It ran with no transaction and failed with lazy-loading errors on some deploys.",
+       "found": "Stack traces showed no transaction interceptor on the call path.",
+       "fixed": "Warm-up moved to an ApplicationReadyEvent listener calling another bean through its proxy."
+      },
+      "interview": [
+       {
+        "q": "Walk through a Spring bean's lifecycle.",
+        "a": "Instantiate → inject dependencies → Aware callbacks → BeanPostProcessor before-init → @PostConstruct/afterPropertiesSet → BeanPostProcessor after-init (proxies created) → in use → @PreDestroy/destroy on shutdown.",
+        "followUp": "Where do AOP proxies come from?"
+       },
+       {
+        "q": "How do you use a prototype bean inside a singleton correctly?",
+        "a": "Inject an ObjectProvider<T> (or a lookup method) and call getObject() each time you need a fresh instance; direct injection gives the singleton one instance forever.",
+        "followUp": "When would you actually want prototype scope?"
+       }
+      ],
+      "quiz": [
+       {
+        "q": "A singleton gets a prototype bean injected and calls it 1,000 times. How many prototype instances?",
+        "right": "One",
+        "wrong": [
+         "1,000",
+         "One per thread",
+         "Zero"
+        ],
+        "why": "Injection happens once; use ObjectProvider for a new instance each time."
+       },
+       {
+        "q": "Where should 'start consuming from Kafka once the app is fully ready' go?",
+        "right": "An ApplicationReadyEvent listener",
+        "wrong": [
+         "A @PostConstruct method",
+         "A static initialiser",
+         "The main method before run()"
+        ],
+        "why": "That event fires after the context is completely ready."
+       }
+      ]
+     }
     },
     {
      "id": "sb-startup",
@@ -425,7 +1181,8 @@
         "Disables Actuator",
         "Shuts down faster by killing threads"
        ],
-       "why": "Combine it with Kubernetes preStop and terminationGracePeriod."
+       "why": "Combine it with Kubernetes preStop and terminationGracePeriod.",
+       "hint": "What stops arriving and what finishes?"
       },
       {
        "q": "Where does most Spring Boot startup time go?",
@@ -435,10 +1192,93 @@
         "Garbage collection",
         "Reading application.yml"
        ],
-       "why": "That's why lazy init, AOT and CDS help."
+       "why": "That's why lazy init, AOT and CDS help.",
+       "hint": "Think about scanning, conditions and creating beans."
       }
      ],
-     "lang": "java"
+     "lang": "java",
+     "beginner": {
+      "steps": [
+       "java -jar starts the JVM and runs your main method.",
+       "SpringApplication.run creates the context: reads configuration, scans classes, evaluates auto-configuration.",
+       "It creates all singleton beans and starts the embedded web server.",
+       "Runners and ApplicationReadyEvent fire; the app says 'Started'.",
+       "On shutdown with graceful mode, it stops taking new requests and lets in-flight ones finish."
+      ],
+      "terms": [
+       {
+        "term": "Context refresh",
+        "means": "The step where Spring builds all the beans."
+       },
+       {
+        "term": "Embedded server",
+        "means": "Tomcat (or similar) started inside your app."
+       },
+       {
+        "term": "Graceful shutdown",
+        "means": "Stop accepting requests, finish the current ones, then exit."
+       },
+       {
+        "term": "Lazy initialisation",
+        "means": "Creating beans only when first used."
+       }
+      ],
+      "mixup": {
+       "myth": "Slow startup is caused by the JVM.",
+       "truth": "The JVM starts in well under a second; most time goes to Spring refreshing the context: scanning, conditions, creating beans, opening connections and any work done at startup."
+      }
+     },
+     "advanced": {
+      "tradeoffs": [
+       "Lazy initialisation speeds startup but moves errors and slowness to the first request.",
+       "Graceful shutdown avoids dropped requests but needs a drain budget aligned with the platform's grace period.",
+       "Class Data Sharing (CDS) or AOT can cut startup noticeably with some build complexity."
+      ],
+      "numbers": [
+       "server.shutdown=graceful with spring.lifecycle.timeout-per-shutdown-phase (default 30 s).",
+       "ApplicationStartup with BufferingApplicationStartup and /actuator/startup shows slow steps."
+      ],
+      "story": {
+       "title": "Dropped payments on every deploy",
+       "broke": "Pods were killed immediately on rollout; requests mid-payment were cut off and some customers retried and were charged twice.",
+       "found": "Errors spiked exactly at each rolling update.",
+       "fixed": "They enabled graceful shutdown, added a preStop delay so the load balancer stops sending traffic first, and made payment requests idempotent."
+      },
+      "interview": [
+       {
+        "q": "How do you make a Spring Boot app shut down without dropping requests in Kubernetes?",
+        "a": "Graceful shutdown in Boot, readiness turning false on shutdown, a preStop sleep so endpoints update, terminationGracePeriodSeconds longer than the drain timeout, and consumers that stop polling and commit offsets.",
+        "followUp": "What about long-running background jobs?"
+       },
+       {
+        "q": "How do you find what makes startup slow?",
+        "a": "Use /actuator/startup with BufferingApplicationStartup or a profiler to find slow beans, check for network calls or warm-up at startup, reduce scanning, and consider CDS or AOT.",
+        "followUp": "What's the trade-off of lazy-initialization=true?"
+       }
+      ],
+      "quiz": [
+       {
+        "q": "Rolling deploys cut off requests mid-way. Most direct Boot setting?",
+        "right": "server.shutdown=graceful",
+        "wrong": [
+         "spring.main.lazy-initialization=true",
+         "logging.level.root=DEBUG",
+         "server.port=0"
+        ],
+        "why": "Graceful mode lets in-flight requests finish."
+       },
+       {
+        "q": "lazy-initialization=true makes startup fast but the first order request is slow and fails a health check. Why?",
+        "right": "Beans are created on first use, so the first request pays the startup cost",
+        "wrong": [
+         "Lazy beans are cached forever",
+         "Health checks disable lazy mode",
+         "The JVM is slower in lazy mode"
+        ],
+        "why": "Lazy init moves work from startup to the first request."
+       }
+      ]
+     }
     }
    ]
   },
@@ -476,7 +1316,8 @@
         "Only in readOnly mode",
         "It depends on the database"
        ],
-       "why": "Only RuntimeException and Error roll back unless rollbackFor says otherwise."
+       "why": "Only RuntimeException and Error roll back unless rollbackFor says otherwise.",
+       "hint": "Only one kind of exception triggers rollback by default."
       },
       {
        "q": "When would you use REQUIRES_NEW?",
@@ -486,9 +1327,92 @@
         "To avoid proxies",
         "To share the outer transaction"
        ],
-       "why": "It suspends the caller's transaction and runs its own."
+       "why": "It suspends the caller's transaction and runs its own.",
+       "hint": "It must commit even if the caller's transaction later fails."
       }
-     ]
+     ],
+     "beginner": {
+      "steps": [
+       "Put @Transactional on a service method that changes several rows.",
+       "Calls through the Spring proxy start a transaction, run the method, then commit.",
+       "If a RuntimeException escapes, everything rolls back.",
+       "Checked exceptions commit by default unless you set rollbackFor.",
+       "A call from inside the same class skips the proxy, so no transaction starts."
+      ],
+      "terms": [
+       {
+        "term": "Transaction",
+        "means": "A group of database changes that succeed or fail together."
+       },
+       {
+        "term": "Propagation",
+        "means": "What happens when a transactional method calls another (REQUIRED, REQUIRES_NEW...)."
+       },
+       {
+        "term": "Rollback rules",
+        "means": "Which exceptions undo the transaction."
+       },
+       {
+        "term": "Self-invocation",
+        "means": "A method calling another method on the same object, bypassing the proxy."
+       }
+      ],
+      "mixup": {
+       "myth": "@Transactional(readOnly = true) prevents writes, and a rolled-back transaction undoes everything.",
+       "truth": "readOnly is a hint that may optimise; it doesn't guarantee writes are impossible. And rollback only undoes database changes in that transaction: an email sent or an HTTP call made stays done."
+      }
+     },
+     "advanced": {
+      "tradeoffs": [
+       "Transactions around whole use cases keep data consistent but hold connections and locks longer.",
+       "Catching exceptions inside a transaction can hide failures and leave it marked rollback-only.",
+       "Calling external APIs inside a transaction ties up a connection for the API's latency; use an outbox."
+      ],
+      "numbers": [
+       "Each active transaction holds one pool connection (HikariCP default pool: 10).",
+       "UnexpectedRollbackException means an inner call marked the transaction rollback-only but the outer code tried to commit."
+      ],
+      "story": {
+       "title": "Half an order, no rollback",
+       "broke": "createOrder() called saveLines() on the same class; saveLines() had @Transactional but createOrder() didn't. A failure after the first lines left half-saved orders.",
+       "found": "The database had orders with missing lines; logs showed no transaction around the calls.",
+       "fixed": "The transaction was moved to the public entry method called through the proxy, and a test now verifies rollback through the real bean against a real database."
+      },
+      "interview": [
+       {
+        "q": "Why doesn't @Transactional work on a private method or a self-call?",
+        "a": "Spring's default proxies intercept calls coming from outside the bean to public methods. A self-call goes straight to the target object, skipping the interceptor, so no transaction is started.",
+        "followUp": "How would you fix it without AspectJ?"
+       },
+       {
+        "q": "When would you use REQUIRES_NEW?",
+        "a": "For work that must commit independently of the caller, like writing an audit record even if the business operation rolls back. It needs a second connection, so beware pool exhaustion.",
+        "followUp": "What's the risk of REQUIRES_NEW under high load?"
+       }
+      ],
+      "quiz": [
+       {
+        "q": "A @Transactional method throws IOException (checked). With defaults, the changes…",
+        "right": "Commit",
+        "wrong": [
+         "Roll back",
+         "Stay pending",
+         "Cause a startup error"
+        ],
+        "why": "Only unchecked exceptions roll back unless rollbackFor is set."
+       },
+       {
+        "q": "A transaction charges a card via HTTP, then fails and rolls back. The card charge…",
+        "right": "Still happened; only database changes were undone",
+        "wrong": [
+         "Is reversed automatically",
+         "Never reached the provider",
+         "Is queued until commit"
+        ],
+        "why": "External effects aren't part of the database transaction."
+       }
+      ]
+     }
     },
     {
      "id": "sb-cache",
@@ -517,7 +1441,8 @@
         "It needs @Async",
         "The key is wrong"
        ],
-       "why": "Same proxy rule as @Transactional."
+       "why": "Same proxy rule as @Transactional.",
+       "hint": "Think about how the call reaches the method."
       },
       {
        "q": "Caffeine vs Redis: what's Redis's main advantage?",
@@ -527,9 +1452,92 @@
         "It needs no network",
         "It never expires"
        ],
-       "why": "Caffeine is local to each JVM."
+       "why": "Caffeine is local to each JVM.",
+       "hint": "Several instances, one shared copy."
       }
-     ]
+     ],
+     "beginner": {
+      "steps": [
+       "Add @EnableCaching and a cache provider (Caffeine locally, Redis shared).",
+       "Put @Cacheable(\"products\") on a method: the first call runs it, later calls with the same arguments return the stored result.",
+       "@CacheEvict removes entries when data changes; @CachePut updates them.",
+       "The cache key comes from the method's parameters.",
+       "Like @Transactional, it works through a proxy, so self-calls aren't cached."
+      ],
+      "terms": [
+       {
+        "term": "@Cacheable",
+        "means": "Cache the method's result by its arguments."
+       },
+       {
+        "term": "@CacheEvict",
+        "means": "Remove cached entries."
+       },
+       {
+        "term": "Caffeine",
+        "means": "A fast in-memory cache inside one app instance."
+       },
+       {
+        "term": "Cache key",
+        "means": "What identifies a cached result, by default the parameters."
+       }
+      ],
+      "mixup": {
+       "myth": "Adding @Cacheable is always a free speed-up.",
+       "truth": "It adds a second copy of data that can go stale, a key that must include everything that changes the result, and an eviction plan. Cache where measurements show a costly, repeated read."
+      }
+     },
+     "advanced": {
+      "tradeoffs": [
+       "Caffeine is fastest but each instance has its own copy; Redis is shared but adds a network hop.",
+       "Keys must include user, locale or tenant when they change the result, or users see each other's data.",
+       "Set expiry (TTL) and size limits; unbounded caches become memory leaks."
+      ],
+      "numbers": [
+       "Caffeine hits take microseconds; Redis hits ~0.5–1 ms.",
+       "Use sync = true on @Cacheable to let one thread compute a missing value while others wait (stampede protection per instance)."
+      ],
+      "story": {
+       "title": "Prices cached per product, not per currency",
+       "broke": "getPrice(productId) was cached, but the method also read the user's currency from a thread-local. Users in India saw prices in dollars cached by US users.",
+       "found": "Complaints came from mixed currencies on the same product page.",
+       "fixed": "currency became a method parameter (part of the key), and cached methods may no longer read hidden context."
+      },
+      "interview": [
+       {
+        "q": "How do you use Spring caching safely?",
+        "a": "Cache measured hot reads, include everything that affects the result in the key, set TTL and size limits, evict on writes, choose local vs shared deliberately, and call through the proxy.",
+        "followUp": "How do you invalidate a local Caffeine cache on all instances?"
+       },
+       {
+        "q": "Caffeine or Redis?",
+        "a": "Caffeine for small, hot, rarely changing data where per-instance copies are acceptable; Redis when instances must share the cache or data is large. Many apps use both (two levels).",
+        "followUp": "What's the cost of two levels?"
+       }
+      ],
+      "quiz": [
+       {
+        "q": "A @Cacheable method called from the same class isn't cached. Why?",
+        "right": "The call doesn't go through the caching proxy",
+        "wrong": [
+         "Caffeine isn't thread-safe",
+         "The key is too long",
+         "The cache is full"
+        ],
+        "why": "Only calls from outside the bean hit the proxy."
+       },
+       {
+        "q": "Users see another tenant's data from a cached method getReport(month). Fix?",
+        "right": "Include the tenant in the cache key",
+        "wrong": [
+         "Shorten the TTL",
+         "Use Redis instead of Caffeine",
+         "Disable sync mode"
+        ],
+        "why": "Everything that changes the result must be part of the key."
+       }
+      ]
+     }
     },
     {
      "id": "sb-async",
@@ -558,7 +1566,8 @@
         "Never",
         "Only on the leader automatically"
        ],
-       "why": "Each JVM has its own scheduler."
+       "why": "Each JVM has its own scheduler.",
+       "hint": "Count the app instances."
       },
       {
        "q": "What does spring.threads.virtual.enabled=true change?",
@@ -568,9 +1577,92 @@
         "It disables Tomcat",
         "It turns on GraalVM"
        ],
-       "why": "Supported from Boot 3.2 on Java 21+."
+       "why": "Supported from Boot 3.2 on Java 21+.",
+       "hint": "Which threads become very cheap?"
       }
-     ]
+     ],
+     "beginner": {
+      "steps": [
+       "@Async runs a method on a background thread; the caller doesn't wait.",
+       "Configure the executor (pool size, queue) instead of relying on defaults.",
+       "@Scheduled(cron = ...) runs a method on a timer.",
+       "With several app instances, a scheduled job runs on every one of them.",
+       "Use a distributed lock (like ShedLock) or a queue when it must run once."
+      ],
+      "terms": [
+       {
+        "term": "@Async",
+        "means": "Run this method on another thread."
+       },
+       {
+        "term": "Executor",
+        "means": "The thread pool that runs background tasks."
+       },
+       {
+        "term": "@Scheduled",
+        "means": "Run this method on a schedule."
+       },
+       {
+        "term": "Virtual threads",
+        "means": "Very lightweight threads (Java 21) good for blocking work."
+       }
+      ],
+      "mixup": {
+       "myth": "@Async work is safe: if the app restarts, it continues.",
+       "truth": "@Async tasks live only in memory. A restart or crash loses queued and running tasks, with no retry. Use a durable queue for work that must happen."
+      }
+     },
+     "advanced": {
+      "tradeoffs": [
+       "@Async is simple but not durable; a message queue is durable but another system to run.",
+       "Bounded pools and queues protect memory; unbounded queues hide overload until the app runs out of memory.",
+       "Exceptions from void @Async methods are lost unless an AsyncUncaughtExceptionHandler logs them."
+      ],
+      "numbers": [
+       "spring.threads.virtual.enabled=true (Boot 3.2+, Java 21) switches web and task execution to virtual threads.",
+       "A scheduled job with 4 replicas runs 4 times per trigger unless coordinated."
+      ],
+      "story": {
+       "title": "Four copies of every invoice email",
+       "broke": "A nightly @Scheduled job sent invoice emails. After scaling to 4 replicas, customers received four emails each.",
+       "found": "Email logs showed four sends per customer a few milliseconds apart, from different pods.",
+       "fixed": "They added ShedLock with a database table so only one instance runs the job, and made the job skip invoices already marked as emailed."
+      },
+      "interview": [
+       {
+        "q": "How do you run a scheduled job exactly once across replicas?",
+        "a": "A distributed lock (ShedLock on the database or Redis) with a lock duration longer than the job, plus idempotent work so a rare double run is harmless; or trigger it from an external scheduler or queue.",
+        "followUp": "What happens if the lock holder crashes mid-job?"
+       },
+       {
+        "q": "When would you not use @Async?",
+        "a": "When the work must survive restarts, needs retries, must be tracked, or could overload downstream systems; use a durable queue with consumers instead.",
+        "followUp": "How do you surface errors from @Async methods?"
+       }
+      ],
+      "quiz": [
+       {
+        "q": "The app restarts while 500 @Async emails are queued. What happens to them?",
+        "right": "They're lost",
+        "wrong": [
+         "They resume after restart",
+         "Spring saves them to disk",
+         "They're sent twice"
+        ],
+        "why": "The executor's queue lives only in memory."
+       },
+       {
+        "q": "A @Scheduled cleanup must run once per night with 6 replicas. What's needed?",
+        "right": "A distributed lock or an external single trigger",
+        "wrong": [
+         "@Async on the method",
+         "A bigger thread pool",
+         "fixedDelay instead of cron"
+        ],
+        "why": "Each replica has its own scheduler."
+       }
+      ]
+     }
     }
    ]
   },
@@ -608,7 +1700,8 @@
         "It's asynchronous",
         "It caches responses"
        ],
-       "why": "Observability comes for free."
+       "why": "Observability comes for free.",
+       "hint": "Boot's builder carries its converters and instrumentation."
       },
       {
        "q": "What's the main idea of an @HttpExchange interface?",
@@ -618,9 +1711,92 @@
         "It runs on the server",
         "It generates OpenAPI docs"
        ],
-       "why": "Like Feign, but built into Spring."
+       "why": "Like Feign, but built into Spring.",
+       "hint": "Describe the API, and let the framework write the client."
       }
-     ]
+     ],
+     "beginner": {
+      "steps": [
+       "Your app needs to call another service over HTTP.",
+       "Inject Boot's RestClient.Builder and build a client with the base URL.",
+       "Call it: client.get().uri(\"/users/{id}\", id).retrieve().body(User.class).",
+       "Set connect and read timeouts; defaults may wait far too long.",
+       "Or declare an interface with @HttpExchange methods and let Spring implement it."
+      ],
+      "terms": [
+       {
+        "term": "RestClient",
+        "means": "Spring's modern blocking HTTP client."
+       },
+       {
+        "term": "WebClient",
+        "means": "The reactive, non-blocking HTTP client."
+       },
+       {
+        "term": "@HttpExchange",
+        "means": "Declare a remote API as a Java interface."
+       },
+       {
+        "term": "Timeout",
+        "means": "The longest you'll wait for a connection or response."
+       }
+      ],
+      "mixup": {
+       "myth": "If an HTTP call times out, the request didn't happen.",
+       "truth": "A timeout only means you stopped waiting. The server may have processed it, like creating the order or charging the card. Retry only with an idempotency key or for idempotent operations."
+      }
+     },
+     "advanced": {
+      "tradeoffs": [
+       "RestClient is simple and blocking; WebClient suits reactive apps. Blocking is fine with virtual threads.",
+       "Declarative @HttpExchange clients reduce boilerplate but hide details; configure errors and timeouts explicitly.",
+       "One shared, configured client per downstream service keeps connections and metrics consistent."
+      ],
+      "numbers": [
+       "Set connect timeouts of ~1–2 s and read timeouts based on the dependency's p99.",
+       "Using Boot's builder adds tracing (traceparent) and http.client.requests metrics automatically."
+      ],
+      "story": {
+       "title": "The retry that double-charged",
+       "broke": "A service called POST /charges with a 2 s read timeout and retried on timeout. The provider was slow but working, so many customers were charged twice.",
+       "found": "Duplicate charges had identical amounts seconds apart, matching the client's retry timings.",
+       "fixed": "Retries now send the same Idempotency-Key, and only timeouts and 5xx are retried, with back-off and a retry budget."
+      },
+      "interview": [
+       {
+        "q": "How do you configure a production HTTP client in Spring Boot?",
+        "a": "Use the auto-configured builder (for converters, tracing and metrics), set connect and read timeouts, map error responses to exceptions, add retries only where idempotent, and wrap with a circuit breaker for slow dependencies.",
+        "followUp": "Where would you put the retry policy?"
+       },
+       {
+        "q": "RestClient or WebClient?",
+        "a": "RestClient for typical blocking MVC apps (especially with virtual threads); WebClient when the app is reactive end-to-end or needs streaming. Don't use WebClient with .block() everywhere just to be 'modern'.",
+        "followUp": "What happens if you call block() on an event-loop thread?"
+       }
+      ],
+      "quiz": [
+       {
+        "q": "POST /payments times out. What do you know?",
+        "right": "Nothing certain: the payment may or may not have happened",
+        "wrong": [
+         "It definitely failed",
+         "It definitely succeeded",
+         "The provider is down"
+        ],
+        "why": "A timeout means the response was lost, not that the action didn't happen."
+       },
+       {
+        "q": "Outgoing calls don't appear in traces. Likely cause?",
+        "right": "The client was created with RestClient.create() instead of Boot's builder",
+        "wrong": [
+         "Tracing only works for GET",
+         "The URL is too long",
+         "Timeouts disable tracing"
+        ],
+        "why": "The auto-configured builder adds observation support."
+       }
+      ]
+     }
     },
     {
      "id": "sb-resilience",
@@ -649,7 +1825,8 @@
         "Queues calls",
         "Restarts the dependency"
        ],
-       "why": "It gives the failing service room to recover and frees your threads."
+       "why": "It gives the failing service room to recover and frees your threads.",
+       "hint": "An open breaker skips the call entirely."
       },
       {
        "q": "Which calls are safe to retry automatically?",
@@ -659,11 +1836,94 @@
         "Only POST requests",
         "Calls that returned 400"
        ],
-       "why": "Retrying non-idempotent calls can double-charge or double-create."
+       "why": "Retrying non-idempotent calls can double-charge or double-create.",
+       "hint": "Repeating must not change the outcome."
       }
      ],
      "picture": "CLOSED ──failure rate > 50%──▶ OPEN (reject fast)\n   ▲                                   │ wait 30s\n   └──── trial calls succeed ◀── HALF-OPEN ──trial fails──▶ OPEN",
-     "lang": "java"
+     "lang": "java",
+     "beginner": {
+      "steps": [
+       "A dependency becomes slow or fails.",
+       "Timeouts stop your threads waiting forever.",
+       "Retries (with back-off) handle brief failures, for idempotent calls only.",
+       "A circuit breaker stops calling a dependency that keeps failing and uses a fallback.",
+       "A bulkhead limits how many threads can be stuck on one dependency."
+      ],
+      "terms": [
+       {
+        "term": "Resilience4j",
+        "means": "A common library for retries, breakers and bulkheads."
+       },
+       {
+        "term": "Circuit breaker",
+        "means": "Stops calls to a failing dependency for a while."
+       },
+       {
+        "term": "Bulkhead",
+        "means": "A cap on concurrent calls to one dependency."
+       },
+       {
+        "term": "Fallback",
+        "means": "What to return when the call can't be made."
+       }
+      ],
+      "mixup": {
+       "myth": "More retries make the system more reliable.",
+       "truth": "Retries multiply load on an already struggling service. Budget attempts, time and concurrency together, and place retries where you know whether repeating is safe."
+      }
+     },
+     "advanced": {
+      "tradeoffs": [
+       "Breakers protect threads and give dependencies room to recover, but can reject calls that would have worked.",
+       "Fallbacks keep pages usable; never fake success for money or orders.",
+       "Nested retries (client, service, gateway) multiply; retry at one layer."
+      ],
+      "numbers": [
+       "Typical: 2–3 attempts, exponential back-off with jitter, per-call timeout within the caller's budget.",
+       "Resilience4j default failure-rate threshold: 50%."
+      ],
+      "story": {
+       "title": "A fallback that said 'paid'",
+       "broke": "When the payment provider failed, a fallback returned a default 'SUCCESS' response so checkout wouldn't break. Orders shipped unpaid for an hour.",
+       "found": "Finance found orders marked paid with no matching provider transactions.",
+       "fixed": "The fallback now marks orders PENDING_PAYMENT and queues a retry; only optional features (recommendations) get 'empty' fallbacks."
+      },
+      "interview": [
+       {
+        "q": "How would you protect a Spring service from a slow dependency?",
+        "a": "Short timeouts, a bulkhead limiting concurrent calls, a circuit breaker with an honest fallback, retries only for idempotent calls with back-off and jitter, and metrics/alerts on breaker state.",
+        "followUp": "What fallback would you use for a slow pricing service?"
+       },
+       {
+        "q": "Where should retry logic live?",
+        "a": "As close as possible to where you know the operation's semantics (idempotent or not), at one layer only, with a budget, not stacked in the client, service and gateway.",
+        "followUp": "How do you detect retry storms?"
+       }
+      ],
+      "quiz": [
+       {
+        "q": "Which call is safe to retry automatically on timeout?",
+        "right": "GET /products/42",
+        "wrong": [
+         "POST /payments without a key",
+         "POST /orders without a key",
+         "POST /emails/send"
+        ],
+        "why": "Reads are idempotent; creations need an idempotency key first."
+       },
+       {
+        "q": "A fallback for a failed payment call should…",
+        "right": "Mark the order pending and retry later",
+        "wrong": [
+         "Report success",
+         "Drop the order silently",
+         "Retry forever synchronously"
+        ],
+        "why": "Fallbacks must not pretend critical operations succeeded."
+       }
+      ]
+     }
     }
    ]
   },
@@ -701,7 +1961,8 @@
         "Opens DB transactions",
         "Authenticates users"
        ],
-       "why": "It's the routing step."
+       "why": "It's the routing step.",
+       "hint": "It's the piece that chooses which method handles the request."
       },
       {
        "q": "How do you add a custom controller parameter type cleanly?",
@@ -711,10 +1972,93 @@
         "Use a static ThreadLocal everywhere",
         "Parse it in each method"
        ],
-       "why": "Spring calls resolvers for each parameter."
+       "why": "Spring calls resolvers for each parameter.",
+       "hint": "Add a resolver for the new parameter type."
       }
      ],
-     "picture": "request ─▶ Filters ─▶ DispatcherServlet ─▶ HandlerMapping ─▶ Interceptor.preHandle\n        ─▶ HandlerAdapter (resolve args ▶ call ▶ convert result) ─▶ postHandle ─▶ response\n                         └── exception ─▶ HandlerExceptionResolver (@ExceptionHandler)"
+     "picture": "request ─▶ Filters ─▶ DispatcherServlet ─▶ HandlerMapping ─▶ Interceptor.preHandle\n        ─▶ HandlerAdapter (resolve args ▶ call ▶ convert result) ─▶ postHandle ─▶ response\n                         └── exception ─▶ HandlerExceptionResolver (@ExceptionHandler)",
+     "beginner": {
+      "steps": [
+       "Every HTTP request first reaches the DispatcherServlet.",
+       "A HandlerMapping finds which controller method matches the URL and method.",
+       "Argument resolvers fill in the parameters (@PathVariable, @RequestBody...).",
+       "Your method runs; its return value is turned into a response by message converters.",
+       "Exceptions go to exception resolvers (like your @RestControllerAdvice)."
+      ],
+      "terms": [
+       {
+        "term": "DispatcherServlet",
+        "means": "The front controller that routes every request."
+       },
+       {
+        "term": "HandlerMapping",
+        "means": "Finds the matching controller method."
+       },
+       {
+        "term": "HandlerMethodArgumentResolver",
+        "means": "Produces a value for a controller parameter."
+       },
+       {
+        "term": "HttpMessageConverter",
+        "means": "Converts between Java objects and bodies (JSON)."
+       }
+      ],
+      "mixup": {
+       "myth": "Controllers receive the raw request and do the routing themselves.",
+       "truth": "Spring MVC does the routing, binding, conversion and error mapping around your method. Knowing the pieces lets you extend them cleanly instead of repeating code in every controller."
+      }
+     },
+     "advanced": {
+      "tradeoffs": [
+       "Custom argument resolvers remove repeated code (e.g. @CurrentUser) but hide logic from readers.",
+       "Interceptors see controller context; filters run earlier and see every request.",
+       "Changing converters affects every endpoint; prefer targeted changes."
+      ],
+      "numbers": [
+       "MVC's routing and binding overhead is tiny compared to I/O.",
+       "Content negotiation picks a converter from the Accept header."
+      ],
+      "story": {
+       "title": "The user id copied into 40 controllers",
+       "broke": "Every controller method parsed the JWT to get the user id with slightly different code. One version skipped the issuer check.",
+       "found": "A review found 40 variants, one of them unsafe.",
+       "fixed": "They added a @CurrentUser argument resolver reading from Spring Security's authenticated principal, and removed manual parsing."
+      },
+      "interview": [
+       {
+        "q": "What happens inside Spring MVC for one request?",
+        "a": "Filters → DispatcherServlet → HandlerMapping finds the handler → interceptors' preHandle → argument resolvers bind parameters (with conversion and validation) → method runs → return value handled by converters → interceptors' postHandle/afterCompletion; exceptions go to HandlerExceptionResolvers.",
+        "followUp": "Where would you add request timing?"
+       },
+       {
+        "q": "How do you add a custom parameter like @CurrentUser User user?",
+        "a": "Implement HandlerMethodArgumentResolver that supports the annotation and reads the authenticated principal, and register it in a WebMvcConfigurer.",
+        "followUp": "Why read from the security context rather than a header?"
+       }
+      ],
+      "quiz": [
+       {
+        "q": "Which component decides that GET /orders/7 goes to OrderController.get?",
+        "right": "A HandlerMapping",
+        "wrong": [
+         "An HttpMessageConverter",
+         "The DataSource",
+         "A BeanPostProcessor"
+        ],
+        "why": "HandlerMappings match requests to handler methods."
+       },
+       {
+        "q": "Who turns the returned OrderDto into JSON?",
+        "right": "An HttpMessageConverter",
+        "wrong": [
+         "The HandlerMapping",
+         "Tomcat",
+         "The repository"
+        ],
+        "why": "Converters write return values as response bodies."
+       }
+      ]
+     }
     },
     {
      "id": "sb-filters",
@@ -743,7 +2087,8 @@
         "A @ControllerAdvice",
         "A @Before aspect on the controller"
        ],
-       "why": "Filters wrap DispatcherServlet itself."
+       "why": "Filters wrap DispatcherServlet itself.",
+       "hint": "Think about what runs before MVC even picks a controller."
       },
       {
        "q": "Spring AOP can't intercept…",
@@ -753,9 +2098,92 @@
         "Methods annotated with custom annotations",
         "Methods returning void"
        ],
-       "why": "It's proxy-based."
+       "why": "It's proxy-based.",
+       "hint": "Proxies only see calls that come from outside the bean."
       }
-     ]
+     ],
+     "beginner": {
+      "steps": [
+       "A servlet filter wraps every request before Spring MVC sees it: good for logging, request ids, security.",
+       "A HandlerInterceptor runs around controller methods and knows which handler was chosen.",
+       "Spring AOP wraps bean methods (like @Transactional does) for cross-cutting logic.",
+       "Order matters: filters first, then interceptors, then AOP on the beans called.",
+       "AOP only sees calls through the proxy: not private methods, not self-calls."
+      ],
+      "terms": [
+       {
+        "term": "Filter",
+        "means": "Code that runs on every request before the servlet."
+       },
+       {
+        "term": "Interceptor",
+        "means": "Code around controller handler calls."
+       },
+       {
+        "term": "Aspect",
+        "means": "Reusable logic applied to many bean methods."
+       },
+       {
+        "term": "Pointcut",
+        "means": "The rule for which methods an aspect applies to."
+       }
+      ],
+      "mixup": {
+       "myth": "An aspect on a method applies however that method is called.",
+       "truth": "Spring AOP uses proxies, so only external calls to public methods through the proxy are intercepted. Self-calls and private methods silently skip the aspect."
+      }
+     },
+     "advanced": {
+      "tradeoffs": [
+       "Filters see everything (including static files and errors) but know nothing about controllers.",
+       "AOP removes duplication but makes control flow less visible; keep aspects few and obvious.",
+       "Filter ordering bugs (e.g. logging before security) can leak or miss data."
+      ],
+      "numbers": [
+       "Spring Security itself is a chain of filters (often 10–15).",
+       "Use OncePerRequestFilter to avoid running twice on forwards and error dispatches."
+      ],
+      "story": {
+       "title": "Audit logs missing for half the actions",
+       "broke": "An @Audited aspect logged admin actions. Some actions weren't logged because the controller called a helper method on the same service that carried the annotation.",
+       "found": "Auditors found actions in the database with no audit entries.",
+       "fixed": "Audited operations moved to public methods on a separate bean called through its proxy, and a test checks the audit log for each admin action."
+      },
+      "interview": [
+       {
+        "q": "Filter, interceptor or aspect: which for request logging, per-controller timing and audit?",
+        "a": "Request logging and request ids: filter. Timing with handler details: interceptor or Micrometer observations. Business audit: an aspect or explicit calls on service methods.",
+        "followUp": "Why might explicit calls beat an aspect for audit?"
+       },
+       {
+        "q": "Why didn't my aspect run?",
+        "a": "The call didn't go through the proxy (self-invocation), the method is private/final, the bean isn't managed by Spring, or the pointcut doesn't match.",
+        "followUp": "How can you check if a bean is proxied?"
+       }
+      ],
+      "quiz": [
+       {
+        "q": "You need a request id on every request, including 404s and errors. Where?",
+        "right": "A servlet filter",
+        "wrong": [
+         "A controller method",
+         "An aspect on services",
+         "A repository"
+        ],
+        "why": "Filters run for every request, before MVC routing."
+       },
+       {
+        "q": "An aspect on a private method never runs. Why?",
+        "right": "Spring AOP proxies can't intercept private methods",
+        "wrong": [
+         "Aspects only work on Fridays",
+         "The pointcut syntax is wrong",
+         "Private methods are final"
+        ],
+        "why": "Proxy-based AOP only intercepts external calls to public methods."
+       }
+      ]
+     }
     },
     {
      "id": "sb-security",
@@ -784,7 +2212,8 @@
         "401: forbidden; 403: not found",
         "403 is for expired tokens only"
        ],
-       "why": "ExceptionTranslationFilter decides which one."
+       "why": "ExceptionTranslationFilter decides which one.",
+       "hint": "One means 'who are you?', the other 'you can't do that'."
       },
       {
        "q": "How does a resource server trust a JWT without calling the auth server per request?",
@@ -794,9 +2223,92 @@
         "It decrypts it with a shared password",
         "It checks a session table"
        ],
-       "why": "Keys come from the issuer's JWKS endpoint and are cached."
+       "why": "Keys come from the issuer's JWKS endpoint and are cached.",
+       "hint": "The issuer publishes keys; the API checks signatures locally."
       }
-     ]
+     ],
+     "beginner": {
+      "steps": [
+       "Spring Security is a chain of filters in front of your app.",
+       "A request with a token (JWT) is authenticated: the resource server checks signature, issuer, audience and expiry.",
+       "Then authorisation: URL rules and @PreAuthorize on methods decide what's allowed.",
+       "Also check ownership: may this user see this order? The token proves who they are, not that every id they send is theirs.",
+       "Unauthenticated → 401; authenticated but not allowed → 403."
+      ],
+      "terms": [
+       {
+        "term": "Authentication",
+        "means": "Proving who the caller is."
+       },
+       {
+        "term": "Authorization",
+        "means": "Deciding what they may do."
+       },
+       {
+        "term": "Resource server",
+        "means": "An API that accepts and validates access tokens."
+       },
+       {
+        "term": "IDOR",
+        "means": "Insecure Direct Object Reference: accessing others' data by changing an id."
+       }
+      ],
+      "mixup": {
+       "myth": "If a user is logged in, they can safely access any order id they send.",
+       "truth": "Authentication says who they are; it doesn't grant access to every object they can name. Check that the order belongs to the caller (or their tenant) in the operation that loads it."
+      }
+     },
+     "advanced": {
+      "tradeoffs": [
+       "JWT validation is fast and stateless, but revocation needs short lifetimes.",
+       "Cookie-based auth needs CSRF protection even for JSON APIs; bearer tokens in headers don't.",
+       "CORS controls browser access; it doesn't replace authorisation."
+      ],
+      "numbers": [
+       "Configure spring.security.oauth2.resourceserver.jwt.issuer-uri and Boot validates signature, expiry and issuer; add an audience check.",
+       "Actuator and management endpoints need their own rules."
+      ],
+      "story": {
+       "title": "Any customer could read any invoice",
+       "broke": "GET /invoices/{id} required login but didn't check ownership. Changing the id in the URL showed other customers' invoices.",
+       "found": "A security researcher reported it with sequential ids.",
+       "fixed": "The service now loads invoices with WHERE id = ? AND customer_id = :currentUser, and tests assert that another user's id returns 404 and no data."
+      },
+      "interview": [
+       {
+        "q": "How do you secure a Spring Boot API with JWTs?",
+        "a": "Resource server with issuer-uri (signature, expiry, issuer) plus audience validation, authorities mapped deliberately from claims, URL rules and method security, ownership and tenant checks in services, and tests for denials, not just happy paths.",
+        "followUp": "How do you test that another user's resource is denied?"
+       },
+       {
+        "q": "Do you need CSRF protection in a REST API?",
+        "a": "If the browser sends credentials automatically (cookies), yes. If clients send bearer tokens in the Authorization header, CSRF isn't exploitable, so it's commonly disabled for those endpoints.",
+        "followUp": "What changes if you move tokens into cookies?"
+       }
+      ],
+      "quiz": [
+       {
+        "q": "A logged-in user requests /orders/999, which belongs to someone else. What must stop them?",
+        "right": "An ownership check in the operation that loads the order",
+        "wrong": [
+         "The JWT signature check",
+         "CORS settings",
+         "The 401 entry point"
+        ],
+        "why": "Authentication alone doesn't authorise access to a specific object."
+       },
+       {
+        "q": "Your SPA uses session cookies to call the API. Which protection do you need?",
+        "right": "CSRF protection",
+        "wrong": [
+         "Only CORS",
+         "Nothing; JSON APIs are immune",
+         "A longer session timeout"
+        ],
+        "why": "Browsers send cookies automatically, enabling cross-site request forgery."
+       }
+      ]
+     }
     },
     {
      "id": "sb-threads",
@@ -825,7 +2337,8 @@
         "About 2",
         "About 100"
        ],
-       "why": "Little's law: L = λ × W = 100 × 2."
+       "why": "Little's law: L = λ × W = 100 × 2.",
+       "hint": "Multiply rate by time."
       },
       {
        "q": "What do virtual threads improve?",
@@ -835,10 +2348,94 @@
         "Database query speed",
         "GC pauses"
        ],
-       "why": "They make waiting cheap; they don't make work faster."
+       "why": "They make waiting cheap; they don't make work faster.",
+       "hint": "They're about how many can wait, not how fast each goes."
       }
      ],
-     "lang": "yaml"
+     "lang": "yaml",
+     "beginner": {
+      "steps": [
+       "Classic Spring MVC handles each request on a Tomcat thread.",
+       "While the request waits for the database or another API, that thread waits too.",
+       "Tomcat's default pool is 200 threads: 200 requests waiting at once, then new ones queue.",
+       "Little's law: requests in flight = arrival rate × time per request.",
+       "Virtual threads (Java 21) make waiting threads cheap, so many more requests can wait at once."
+      ],
+      "terms": [
+       {
+        "term": "Thread pool",
+        "means": "A fixed set of threads that do work."
+       },
+       {
+        "term": "Blocking",
+        "means": "A thread waiting for I/O without doing anything else."
+       },
+       {
+        "term": "Virtual thread",
+        "means": "A lightweight thread the JVM schedules cheaply."
+       },
+       {
+        "term": "Little's law",
+        "means": "In-flight = rate × duration."
+       }
+      ],
+      "mixup": {
+       "myth": "Virtual threads make everything faster.",
+       "truth": "They let more blocking requests wait at the same time. They don't make the database faster or add connections; the pool of 10 database connections is still the limit."
+      }
+     },
+     "advanced": {
+      "tradeoffs": [
+       "Virtual threads remove thread-pool limits but expose the next limit (connection pools, downstream capacity); add bulkheads.",
+       "Pinning (synchronized blocks around I/O on older JDKs) can reduce virtual-thread benefits.",
+       "More platform threads cost memory (~1 MB stack each) and context switching."
+      ],
+      "numbers": [
+       "Tomcat default: 200 max threads; HikariCP default: 10 connections.",
+       "At 100 req/s and 2 s each, about 200 requests are in flight.",
+       "Enable with spring.threads.virtual.enabled=true (Boot 3.2+, Java 21+)."
+      ],
+      "story": {
+       "title": "Virtual threads moved the bottleneck",
+       "broke": "A team enabled virtual threads expecting a speed-up. Under load, requests now waited on the 10-connection database pool and timed out there instead.",
+       "found": "Metrics showed Hikari pending threads in the hundreds and connection timeouts.",
+       "fixed": "They sized the pool to what the database can handle, added a concurrency limit per dependency, and fixed the slow queries holding connections."
+      },
+      "interview": [
+       {
+        "q": "When do virtual threads help a Spring Boot service?",
+        "a": "When requests spend most time blocked on I/O (HTTP calls, database) and thread count was the limit. They don't help CPU-bound work or a saturated database.",
+        "followUp": "What becomes the new bottleneck?"
+       },
+       {
+        "q": "How many Tomcat threads do you need?",
+        "a": "Use Little's law: peak rate × latency, plus headroom, and check downstream limits. If latency comes from slow dependencies, fix or isolate those rather than adding threads.",
+        "followUp": "Why can more threads make things worse?"
+       }
+      ],
+      "quiz": [
+       {
+        "q": "200 req/s, each takes 0.5 s. How many in flight on average?",
+        "right": "About 100",
+        "wrong": [
+         "About 400",
+         "About 200",
+         "About 20"
+        ],
+        "why": "Little's law: 200 × 0.5 = 100."
+       },
+       {
+        "q": "After enabling virtual threads, requests time out waiting for database connections. Why?",
+        "right": "The connection pool, not threads, is now the limit",
+        "wrong": [
+         "Virtual threads are slower",
+         "Tomcat disabled itself",
+         "The JVM ran out of threads"
+        ],
+        "why": "Cheap threads let more requests queue on the real constraint."
+       }
+      ]
+     }
     }
    ]
   },
@@ -876,7 +2473,8 @@
         "Only in production",
         "Only if Hikari is used"
        ],
-       "why": "Restarting pods won't fix the database and causes a restart storm."
+       "why": "Restarting pods won't fix the database and causes a restart storm.",
+       "hint": "What would restarting every pod do for a database outage?"
       },
       {
        "q": "What is Micrometer?",
@@ -886,10 +2484,93 @@
         "A tracing UI",
         "A test framework"
        ],
-       "why": "Like SLF4J, but for metrics."
+       "why": "Like SLF4J, but for metrics.",
+       "hint": "It's a facade over many monitoring systems."
       }
      ],
-     "lang": "yaml"
+     "lang": "yaml",
+     "beginner": {
+      "steps": [
+       "Add spring-boot-starter-actuator.",
+       "/actuator/health reports whether the app is healthy.",
+       "Kubernetes uses two probes: liveness (is the process stuck?) and readiness (can it serve traffic now?).",
+       "/actuator/metrics and Prometheus export show request counts, latency and JVM stats.",
+       "Expose only what you need, and protect management endpoints."
+      ],
+      "terms": [
+       {
+        "term": "Actuator",
+        "means": "Boot's production endpoints: health, metrics, info."
+       },
+       {
+        "term": "Liveness probe",
+        "means": "If it fails, the platform restarts the container."
+       },
+       {
+        "term": "Readiness probe",
+        "means": "If it fails, the platform stops sending traffic."
+       },
+       {
+        "term": "Micrometer",
+        "means": "The metrics library that exports to Prometheus and others."
+       }
+      ],
+      "mixup": {
+       "myth": "The liveness probe should check the database, so broken pods restart.",
+       "truth": "If the database is down, every pod fails liveness and restarts at once, making recovery worse. Liveness should reflect the process's own progress; readiness can reflect whether this instance can serve."
+      }
+     },
+     "advanced": {
+      "tradeoffs": [
+       "Including dependencies in readiness takes instances out of rotation, but if a shared dependency fails, all instances go unready together.",
+       "Exposing many endpoints helps debugging but can leak configuration or environment data.",
+       "Running management on a separate port keeps it off the public load balancer."
+      ],
+      "numbers": [
+       "Enable probe groups with management.endpoint.health.probes.enabled (automatic on Kubernetes).",
+       "/actuator/prometheus needs micrometer-registry-prometheus."
+      ],
+      "story": {
+       "title": "Database blip, full restart loop",
+       "broke": "Liveness included the database health indicator. A 20-second database failover made every pod fail liveness; Kubernetes restarted them all, and the cold start took 5 minutes.",
+       "found": "Events showed mass restarts exactly when the database failed over.",
+       "fixed": "Liveness now uses only the default liveness state; the database check moved to readiness with a tolerance, and startup probes cover slow starts."
+      },
+      "interview": [
+       {
+        "q": "What should liveness and readiness probes check?",
+        "a": "Liveness: is the process alive and able to make progress (not deadlocked)? Readiness: can this instance serve right now (started, warmed up, critical local resources OK)? Be careful including shared dependencies.",
+        "followUp": "What happens if readiness depends on a shared database?"
+       },
+       {
+        "q": "How do you secure Actuator endpoints?",
+        "a": "Expose only needed endpoints (health, prometheus), run them on a management port not exposed publicly, require authentication for sensitive ones, and never expose env or heapdump openly.",
+        "followUp": "Which endpoints are dangerous to expose?"
+       }
+      ],
+      "quiz": [
+       {
+        "q": "The database is down. Should the liveness probe fail?",
+        "right": "No; restarting won't fix the database",
+        "wrong": [
+         "Yes, to restart every pod",
+         "Yes, but only in production",
+         "Only on weekends"
+        ],
+        "why": "Liveness failures restart containers, which doesn't help a dependency outage."
+       },
+       {
+        "q": "/actuator/env is reachable from the internet. Main risk?",
+        "right": "Leaking configuration and possibly secrets",
+        "wrong": [
+         "Slower startup",
+         "Broken JSON",
+         "Lost metrics"
+        ],
+        "why": "Management endpoints can expose sensitive internals."
+       }
+      ]
+     }
     },
     {
      "id": "sb-observe",
@@ -918,7 +2599,8 @@
         "Nowhere",
         "Only in the URL"
        ],
-       "why": "Unique values per request create unbounded metric series."
+       "why": "Unique values per request create unbounded metric series.",
+       "hint": "High-cardinality values go where individual events are stored."
       },
       {
        "q": "Which header propagates trace context by default in Boot 3+?",
@@ -928,10 +2610,93 @@
         "Authorization",
         "Cookie"
        ],
-       "why": "Micrometer Tracing uses the W3C standard by default."
+       "why": "Micrometer Tracing uses the W3C standard by default.",
+       "hint": "It's the W3C standard header."
       }
      ],
-     "lang": "java"
+     "lang": "java",
+     "beginner": {
+      "steps": [
+       "Metrics answer 'how much and how often' (requests per second, p99 latency, errors).",
+       "Traces answer 'where did this request spend its time' across services.",
+       "Logs keep the details of specific events.",
+       "Boot with Micrometer records HTTP server and client metrics and trace spans automatically.",
+       "Put trace ids in logs so you can jump from a slow trace to its log lines."
+      ],
+      "terms": [
+       {
+        "term": "Observation",
+        "means": "Micrometer's unit that produces metrics and spans together."
+       },
+       {
+        "term": "Span",
+        "means": "One timed step within a trace."
+       },
+       {
+        "term": "Cardinality",
+        "means": "How many distinct label values a metric has."
+       },
+       {
+        "term": "traceparent",
+        "means": "The W3C header that carries trace context."
+       }
+      ],
+      "mixup": {
+       "myth": "Add the user id as a metric tag so you can see per-user latency.",
+       "truth": "Every distinct value creates a new time series; millions of users explode storage and cost. User ids belong in traces and logs, not metric tags."
+      }
+     },
+     "advanced": {
+      "tradeoffs": [
+       "Metrics are cheap and great for alerts but can't explain one request; traces explain paths but are sampled.",
+       "Separate logical outcomes from retry attempts, or metrics double-count.",
+       "Context must be propagated across async boundaries (executors, messaging) or traces break."
+      ],
+      "numbers": [
+       "Bound metric tags: status, method, route template, never raw URLs with ids.",
+       "Sampling 10% of traces is common; keep all errors with tail sampling where available."
+      ],
+      "story": {
+       "title": "The metrics bill that grew 40×",
+       "broke": "A developer tagged http.server.requests with the full URL including order ids. Within a week, the metrics backend held millions of series and costs jumped.",
+       "found": "The backend's cardinality report pointed to the uri tag with unique values per request.",
+       "fixed": "The tag now uses the route template (/orders/{id}), and order ids appear only in spans and logs."
+      },
+      "interview": [
+       {
+        "q": "How do you set up observability in Spring Boot 3+?",
+        "a": "Actuator + Micrometer with a metrics registry (Prometheus), Micrometer Tracing with an OpenTelemetry bridge and exporter, trace ids in the log pattern, instrumented clients via Boot's builders, and bounded tags.",
+        "followUp": "How do you keep tracing across @Async and Kafka?"
+       },
+       {
+        "q": "Which signal would you use to alert on?",
+        "a": "Metrics tied to user-facing SLOs (error rate, latency percentiles, burn rate), with traces and logs used for diagnosis after the alert.",
+        "followUp": "Why not alert on individual log errors?"
+       }
+      ],
+      "quiz": [
+       {
+        "q": "Where should an order id go for debugging a slow checkout?",
+        "right": "As a span attribute and in logs",
+        "wrong": [
+         "As a metric tag",
+         "In the metric name",
+         "Nowhere"
+        ],
+        "why": "Unique values belong to traces and logs, not metrics."
+       },
+       {
+        "q": "Traces stop at the @Async boundary. Fix?",
+        "right": "Use a context-propagating executor so trace context follows the task",
+        "wrong": [
+         "Add more sampling",
+         "Use a bigger thread pool",
+         "Log more"
+        ],
+        "why": "Context must be carried across thread hops."
+       }
+      ]
+     }
     },
     {
      "id": "sb-testing",
@@ -960,7 +2725,8 @@
         "Only the database layer",
         "Nothing; it's a unit test"
        ],
-       "why": "Collaborators are mocked with @MockitoBean."
+       "why": "Collaborators are mocked with @MockitoBean.",
+       "hint": "Only the web layer for the controllers you name."
       },
       {
        "q": "Why can many different @MockitoBean sets slow a test suite?",
@@ -970,9 +2736,92 @@
         "They disable caching of classes",
         "They start Docker"
        ],
-       "why": "Context caching only works for identical configurations."
+       "why": "Context caching only works for identical configurations.",
+       "hint": "Each different set of mocks means a different context to build."
       }
-     ]
+     ],
+     "beginner": {
+      "steps": [
+       "Unit tests: plain classes, no Spring, fast.",
+       "Slice tests: load one layer, like @WebMvcTest for controllers or @DataJpaTest for repositories.",
+       "@SpringBootTest loads the whole app for testing how parts fit together.",
+       "Testcontainers runs a real database in Docker so SQL and constraints behave like production.",
+       "Pick the smallest test that includes the thing you're proving."
+      ],
+      "terms": [
+       {
+        "term": "Slice test",
+        "means": "A test that loads only part of the context."
+       },
+       {
+        "term": "MockMvc",
+        "means": "Sends fake HTTP requests through Spring MVC without a server."
+       },
+       {
+        "term": "@MockitoBean",
+        "means": "Replaces a bean with a mock in the test context."
+       },
+       {
+        "term": "Testcontainers",
+        "means": "Real services (Postgres, Kafka) in containers for tests."
+       }
+      ],
+      "mixup": {
+       "myth": "Mocking the repository proves my transaction and query logic works.",
+       "truth": "Mocks can't prove rollback, constraints, locking or the SQL that runs. Those need the real bean through its proxy and a real database of the same engine."
+      }
+     },
+     "advanced": {
+      "tradeoffs": [
+       "Slices are fast and focused; full contexts catch wiring problems but are slower.",
+       "Context caching makes repeated @SpringBootTest cheap, but every unique mock set creates a new context.",
+       "H2 in tests hides PostgreSQL-specific behaviour; Testcontainers is slower but honest."
+      ],
+      "numbers": [
+       "A cached context makes later tests start in milliseconds; a new one may take seconds.",
+       "flush() is not commit: a test transaction rolling back hides commit-time constraint failures."
+      ],
+      "story": {
+       "title": "Tests passed, production failed",
+       "broke": "Repository tests ran on H2. A query using a PostgreSQL-specific JSONB operator, and a unique constraint on lower(email), only failed in production.",
+       "found": "The failing SQL worked in tests because H2 ignored or emulated parts of it.",
+       "fixed": "Repository tests moved to Testcontainers with PostgreSQL, and @ServiceConnection wires it automatically."
+      },
+      "interview": [
+       {
+        "q": "How would you test a controller's validation and error responses?",
+        "a": "@WebMvcTest with MockMvc, sending real JSON bodies (invalid and valid), asserting status and ProblemDetail fields; mock the service only. A direct method call can't prove binding or validation.",
+        "followUp": "How do you test security rules on that controller?"
+       },
+       {
+        "q": "How do you test that a service rolls back on failure?",
+        "a": "Call it through the Spring bean (so the proxy applies) against a real database (Testcontainers), force a failure after the first write, and assert nothing was committed, reading from a separate transaction.",
+        "followUp": "Why not use @Transactional on the test method?"
+       }
+      ],
+      "quiz": [
+       {
+        "q": "You want to prove a unique constraint stops duplicate emails. Best test?",
+        "right": "An integration test against the same database engine, in real transactions",
+        "wrong": [
+         "A unit test with a mocked repository",
+         "A @WebMvcTest",
+         "Checking the entity annotations"
+        ],
+        "why": "Only the real database enforces the constraint."
+       },
+       {
+        "q": "A test passes because its transaction rolls back before a deferred constraint runs. Lesson?",
+        "right": "Flush and rollback aren't commit; some failures only appear at commit",
+        "wrong": [
+         "Rollback proves correctness",
+         "Constraints are optional",
+         "Tests should never use transactions"
+        ],
+        "why": "Check effects at the point they really become visible."
+       }
+      ]
+     }
     },
     {
      "id": "sb-ship",
@@ -1001,7 +2850,8 @@
         "Docker requires it",
         "It encrypts the code"
        ],
-       "why": "Layer caching saves build time and bandwidth."
+       "why": "Layer caching saves build time and bandwidth.",
+       "hint": "What changes often vs rarely?"
       },
       {
        "q": "What sets the heap size sensibly inside a container?",
@@ -1011,10 +2861,93 @@
         "Nothing, the JVM can't see container limits",
         "spring.heap.size"
        ],
-       "why": "The JVM reads cgroup limits; a percentage leaves room for non-heap memory."
+       "why": "The JVM reads cgroup limits; a percentage leaves room for non-heap memory.",
+       "hint": "A percentage of container memory."
       }
      ],
-     "lang": "bash"
+     "lang": "bash",
+     "beginner": {
+      "steps": [
+       "Build a jar with mvn package or gradle bootJar.",
+       "Put it in a container image: buildpacks (bootBuildImage) or a Dockerfile with layers.",
+       "Layers separate dependencies (rarely change) from your classes (change often), so rebuilds and pushes are small.",
+       "Let the JVM size its heap from the container's memory limit (MaxRAMPercentage).",
+       "Run as a non-root user, with health probes and graceful shutdown configured."
+      ],
+      "terms": [
+       {
+        "term": "Fat jar",
+        "means": "One jar containing your app and all dependencies."
+       },
+       {
+        "term": "Layered jar",
+        "means": "A jar split into layers for efficient images."
+       },
+       {
+        "term": "Buildpacks",
+        "means": "Tools that build optimised images without a Dockerfile."
+       },
+       {
+        "term": "MaxRAMPercentage",
+        "means": "JVM option: heap as a percentage of container memory."
+       }
+      ],
+      "mixup": {
+       "myth": "Set -Xmx to the container's memory limit.",
+       "truth": "The JVM needs memory beyond the heap: metaspace, thread stacks, direct buffers, code cache. A heap equal to the limit gets the container killed. Leave 25–40% for non-heap."
+      }
+     },
+     "advanced": {
+      "tradeoffs": [
+       "Buildpacks give good defaults with no Dockerfile; custom Dockerfiles give control but you maintain them.",
+       "Small base images reduce attack surface; distroless images are smaller but harder to debug.",
+       "JVM tuning in containers matters more than on big VMs: memory limits are strict."
+      ],
+      "numbers": [
+       "A common start: -XX:MaxRAMPercentage=75 (or the buildpack memory calculator).",
+       "Layering often cuts image push size from ~150 MB to a few MB per change."
+      ],
+      "story": {
+       "title": "OOMKilled under load",
+       "broke": "A service ran in a 1 GiB container with -Xmx1g. Under load, the container was killed repeatedly without a Java OutOfMemoryError.",
+       "found": "Kubernetes showed OOMKilled; heap usage was fine but total process memory exceeded the limit.",
+       "fixed": "They set MaxRAMPercentage=70, capped threads, and monitored native memory; restarts stopped."
+      },
+      "interview": [
+       {
+        "q": "How do you containerise a Spring Boot app well?",
+        "a": "Layered jar or buildpacks, a minimal base image, non-root user, heap from MaxRAMPercentage with headroom, graceful shutdown, probes wired to Actuator, and image scanning in CI.",
+        "followUp": "How would you speed up image builds?"
+       },
+       {
+        "q": "Why was my JVM container killed without an OutOfMemoryError?",
+        "a": "The kernel killed it for exceeding the container limit: total memory (heap + metaspace + threads + native) passed the limit even though the heap itself was fine.",
+        "followUp": "How do you see native memory use?"
+       }
+      ],
+      "quiz": [
+       {
+        "q": "Container limit 2 GiB. Safer heap setting?",
+        "right": "About 70–75% of container memory (MaxRAMPercentage)",
+        "wrong": [
+         "-Xmx2g",
+         "-Xmx4g",
+         "No limit at all"
+        ],
+        "why": "The JVM needs room outside the heap."
+       },
+       {
+        "q": "Every code change pushes a 180 MB image. Quick win?",
+        "right": "Use a layered jar so dependencies stay in a cached layer",
+        "wrong": [
+         "Remove logging",
+         "Switch to WebFlux",
+         "Use a bigger registry"
+        ],
+        "why": "Only the small application layer changes per commit."
+       }
+      ]
+     }
     }
    ]
   },
@@ -1052,7 +2985,8 @@
         "Reactor creates a new thread",
         "Nothing, Netty handles it"
        ],
-       "why": "There are only a few event-loop threads."
+       "why": "There are only a few event-loop threads.",
+       "hint": "Only a few threads serve everyone."
       },
       {
        "q": "Nothing happens when you build a Mono pipeline because…",
@@ -1062,9 +2996,92 @@
         "It needs @Async",
         "It runs at startup"
        ],
-       "why": "Reactive types are lazy, like streams."
+       "why": "Reactive types are lazy, like streams.",
+       "hint": "A pipeline is a recipe until something asks for the result."
       }
-     ]
+     ],
+     "beginner": {
+      "steps": [
+       "WebFlux handles requests on a few event-loop threads instead of one thread per request.",
+       "Methods return Mono (0–1 value) or Flux (0–many values): descriptions of work, not results.",
+       "Nothing runs until something subscribes (the framework does, for controller returns).",
+       "Everything in the chain must be non-blocking: a blocking call freezes the event loop.",
+       "Choose it when most work is waiting on non-blocking I/O, or for streaming."
+      ],
+      "terms": [
+       {
+        "term": "Reactive",
+        "means": "Programming with streams of data and non-blocking I/O."
+       },
+       {
+        "term": "Mono / Flux",
+        "means": "One value / many values, delivered later."
+       },
+       {
+        "term": "Event loop",
+        "means": "A small set of threads handling many connections."
+       },
+       {
+        "term": "Backpressure",
+        "means": "A consumer telling a producer to slow down."
+       }
+      ],
+      "mixup": {
+       "myth": "Changing controllers to return Mono makes the app non-blocking.",
+       "truth": "If the code underneath uses blocking JDBC or RestTemplate, it still blocks, now on scarce event-loop threads, making things worse. Reactive only helps when the whole chain is non-blocking."
+      }
+     },
+     "advanced": {
+      "tradeoffs": [
+       "WebFlux scales to many concurrent connections with few threads, but code is harder to write, debug and test.",
+       "With virtual threads, blocking MVC covers many cases WebFlux was chosen for, with simpler code.",
+       "Mixing blocking calls needs boundedElastic schedulers and care."
+      ],
+      "numbers": [
+       "A handful of event-loop threads (often one per CPU core) serve all requests.",
+       "BlockHound can detect blocking calls on reactive threads in tests."
+      ],
+      "story": {
+       "title": "One slow query froze the whole API",
+       "broke": "A WebFlux service called a blocking JDBC repository inside a map(). Under load, all event-loop threads were blocked waiting on the database, and every endpoint stalled.",
+       "found": "Thread dumps showed all reactor-http-nio threads in JDBC socket reads.",
+       "fixed": "They moved to R2DBC for that path (or wrapped calls with subscribeOn(boundedElastic)) and added BlockHound to tests."
+      },
+      "interview": [
+       {
+        "q": "When would you choose WebFlux over MVC?",
+        "a": "When the app is I/O-bound with non-blocking drivers end to end, handles many long-lived connections (streaming, SSE), or already uses reactive libraries. Otherwise MVC, possibly with virtual threads, is simpler.",
+        "followUp": "How do virtual threads change this decision?"
+       },
+       {
+        "q": "What happens if you block in a WebFlux handler?",
+        "a": "You tie up an event-loop thread; with only a few of them, all requests they serve stall, and throughput collapses under load.",
+        "followUp": "How do you call a blocking library safely?"
+       }
+      ],
+      "quiz": [
+       {
+        "q": "A WebFlux app uses JDBC directly in handlers and stalls under load. Why?",
+        "right": "Blocking calls occupy the few event-loop threads",
+        "wrong": [
+         "Mono is slower than objects",
+         "JSON is blocking",
+         "Too many threads were created"
+        ],
+        "why": "Reactive signatures don't make blocking code non-blocking."
+       },
+       {
+        "q": "You build a Flux pipeline in a test but the code inside never runs. Why?",
+        "right": "Nothing subscribed to it",
+        "wrong": [
+         "The scheduler is full",
+         "Flux is lazy only in production",
+         "The test ran too fast"
+        ],
+        "why": "Reactive pipelines run only when subscribed."
+       }
+      ]
+     }
     },
     {
      "id": "sb-kafka",
@@ -1093,7 +3110,8 @@
         "Across all topics",
         "Never"
        ],
-       "why": "Same key → same partition → ordered."
+       "why": "Same key → same partition → ordered.",
+       "hint": "Order is kept inside one slice of the topic."
       },
       {
        "q": "Why must Kafka consumers be idempotent?",
@@ -1103,9 +3121,92 @@
         "To make them faster",
         "Because messages are encrypted"
        ],
-       "why": "A crash before the offset commit replays records."
+       "why": "A crash before the offset commit replays records.",
+       "hint": "What happens after a crash between the work and the commit?"
       }
-     ]
+     ],
+     "beginner": {
+      "steps": [
+       "Add spring-kafka and configure bootstrap servers.",
+       "Send events with KafkaTemplate.send(topic, key, value).",
+       "Receive them with a @KafkaListener method; Spring manages consumers and offsets.",
+       "Configure errors: retries with back-off, then a dead-letter topic.",
+       "Make listeners idempotent: the same event can arrive twice."
+      ],
+      "terms": [
+       {
+        "term": "KafkaTemplate",
+        "means": "Spring's helper for producing messages."
+       },
+       {
+        "term": "@KafkaListener",
+        "means": "A method that consumes messages from a topic."
+       },
+       {
+        "term": "DefaultErrorHandler",
+        "means": "Spring Kafka's retry and recovery handler."
+       },
+       {
+        "term": "Dead-letter topic",
+        "means": "Where messages go after retries fail."
+       }
+      ],
+      "mixup": {
+       "myth": "Spring Kafka delivers each message exactly once to my listener.",
+       "truth": "Delivery is at-least-once: after a crash or rebalance, messages since the last commit are redelivered. Record processed event ids (in the same transaction as the effect) or use upserts."
+      }
+     },
+     "advanced": {
+      "tradeoffs": [
+       "Synchronous send (waiting for acks) is safer but slower; async with callbacks is fast but must handle failures.",
+       "Blocking retries keep order but stall the partition; retry topics keep flowing but can reorder.",
+       "Sending a Kafka message inside a database transaction without an outbox risks one without the other."
+      ],
+      "numbers": [
+       "Default ack mode commits after the listener returns (batch-level).",
+       "DefaultErrorHandler retries ~10 times with no back-off by default; configure a back-off and a DLT recoverer."
+      ],
+      "story": {
+       "title": "Emails sent, orders missing",
+       "broke": "A service saved an order in a @Transactional method and sent OrderPlaced to Kafka inside it. When the database commit later failed, the event was already out, and customers got confirmation emails for orders that didn't exist.",
+       "found": "Emails existed for order ids with no database row.",
+       "fixed": "Events now go through a transactional outbox table, published after commit by a relay."
+      },
+      "interview": [
+       {
+        "q": "How do you handle errors in a @KafkaListener?",
+        "a": "DefaultErrorHandler with exponential back-off for transient errors, non-retryable exceptions (deserialisation, validation) straight to a dead-letter topic via DeadLetterPublishingRecoverer, idempotent processing, and alerts on DLT volume.",
+        "followUp": "How do you keep ordering for a key during retries?"
+       },
+       {
+        "q": "How do you publish an event only if the database change committed?",
+        "a": "Use the transactional outbox pattern (write the event in the same transaction, relay it after), or at least publish in an after-commit callback accepting the small loss window.",
+        "followUp": "What does the relay guarantee?"
+       }
+      ],
+      "quiz": [
+       {
+        "q": "A listener crashes after writing to the database but before the offset commit. After restart…",
+        "right": "The message is delivered again",
+        "wrong": [
+         "It's skipped forever",
+         "Kafka rolls back the database",
+         "The listener receives a blank message"
+        ],
+        "why": "The last committed offset is before that message."
+       },
+       {
+        "q": "A message can't be deserialised. Best handling?",
+        "right": "Send it to the dead-letter topic without retrying",
+        "wrong": [
+         "Retry forever",
+         "Stop the listener container",
+         "Ignore it silently"
+        ],
+        "why": "It will never succeed; park it and keep consuming."
+       }
+      ]
+     }
     },
     {
      "id": "sb-aot",
@@ -1134,7 +3235,8 @@
         "Profiles are deprecated",
         "The GC removes them"
        ],
-       "why": "AOT fixes the context's shape when the image is built."
+       "why": "AOT fixes the context's shape when the image is built.",
+       "hint": "Definitions were fixed when the app was built."
       },
       {
        "q": "What does Spring AOT generate?",
@@ -1144,10 +3246,93 @@
         "A Docker image",
         "Unit tests"
        ],
-       "why": "GraalVM then compiles that to native code."
+       "why": "GraalVM then compiles that to native code.",
+       "hint": "Java source for beans, plus hints."
       }
      ],
-     "lang": "bash"
+     "lang": "bash",
+     "beginner": {
+      "steps": [
+       "Normally Spring decides at startup which beans to create, using reflection.",
+       "AOT (ahead-of-time) processing does that work at build time and generates plain Java code.",
+       "GraalVM native image compiles the app into a native executable.",
+       "Native apps start in tens of milliseconds and use less memory.",
+       "But the set of beans is fixed at build time: profiles and conditions can't change at run time."
+      ],
+      "terms": [
+       {
+        "term": "AOT processing",
+        "means": "Working out bean definitions during the build."
+       },
+       {
+        "term": "Native image",
+        "means": "A standalone executable compiled by GraalVM."
+       },
+       {
+        "term": "Runtime hints",
+        "means": "Declarations of reflection or resources the native image needs."
+       },
+       {
+        "term": "Closed-world assumption",
+        "means": "Everything reachable must be known at build time."
+       }
+      ],
+      "mixup": {
+       "myth": "Native images are always better: faster and smaller.",
+       "truth": "They start fast and use less memory, but builds are slow, peak throughput can be lower than a warmed-up JVM, and dynamic features need hints. They suit short-lived or scale-to-zero workloads."
+      }
+     },
+     "advanced": {
+      "tradeoffs": [
+       "Native: tiny startup and memory, slower builds and some library friction; JVM: slower start but mature tooling and JIT peak performance.",
+       "CDS and Project Leyden-style training runs improve JVM startup without going fully native.",
+       "Reflection-heavy libraries need hints or may not work."
+      ],
+      "numbers": [
+       "Native Spring apps often start in under 100 ms vs several seconds on the JVM.",
+       "Native builds can take several minutes and lots of memory in CI."
+      ],
+      "story": {
+       "title": "The profile that did nothing",
+       "broke": "A team built a native image and then tried to switch features with SPRING_PROFILES_ACTIVE=eu at run time. Beans for the eu profile never appeared.",
+       "found": "The bean set had been fixed during the AOT build with the default profile.",
+       "fixed": "They build one image per needed profile set, and moved runtime-switchable behaviour to properties read by always-present beans."
+      },
+      "interview": [
+       {
+        "q": "When would you use a Spring native image?",
+        "a": "For serverless or scale-to-zero functions, CLIs, and many small services where startup time and memory dominate cost; less so for long-running, throughput-heavy services.",
+        "followUp": "What are the main limitations?"
+       },
+       {
+        "q": "What does Spring AOT generate?",
+        "a": "Java code that registers bean definitions directly (no classpath scanning or condition evaluation at startup), plus runtime hints for reflection, resources, proxies and serialisation.",
+        "followUp": "Can you use AOT without native images?"
+       }
+      ],
+      "quiz": [
+       {
+        "q": "A service runs 24/7 under steady high load. Native or JVM?",
+        "right": "Usually the JVM, for JIT-optimised peak throughput",
+        "wrong": [
+         "Always native",
+         "Neither works",
+         "Native, because startup matters most"
+        ],
+        "why": "Startup gains matter little for long-running processes."
+       },
+       {
+        "q": "A library uses reflection and fails only in the native image. Fix?",
+        "right": "Provide runtime hints for the reflected types",
+        "wrong": [
+         "Increase heap size",
+         "Disable AOT in tests",
+         "Use a different profile"
+        ],
+        "why": "Native images only include reflection that's declared."
+       }
+      ]
+     }
     },
     {
      "id": "sb-boot4",
@@ -1176,7 +3361,8 @@
         "Rewrite the app",
         "Change only the version number"
        ],
-       "why": "APIs deprecated in 3.x are removed in 4.0."
+       "why": "APIs deprecated in 3.x are removed in 4.0.",
+       "hint": "Go to the newest minor of the current major first."
       },
       {
        "q": "Which JSON library version does Boot 4 default to?",
@@ -1186,10 +3372,93 @@
         "Gson",
         "JSON-B"
        ],
-       "why": "Jackson 2 support is deprecated for eventual removal."
+       "why": "Jackson 2 support is deprecated for eventual removal.",
+       "hint": "Think about the JSON library's new major version."
       }
      ],
-     "lang": "java"
+     "lang": "java",
+     "beginner": {
+      "steps": [
+       "Spring Boot 4 builds on Spring Framework 7.",
+       "It modernises the baseline and splits auto-configuration into smaller modules.",
+       "It moves to Jackson 3 as the default JSON library.",
+       "The upgrade path: get to the latest 3.5 first, fix every deprecation warning, then move to 4.0.",
+       "Run the full test suite and check startup, serialisation and security behaviour afterwards."
+      ],
+      "terms": [
+       {
+        "term": "Major version",
+        "means": "A release that may remove or change APIs."
+       },
+       {
+        "term": "Deprecation",
+        "means": "An API marked for removal in a future version."
+       },
+       {
+        "term": "Migration guide",
+        "means": "The official list of changes to make when upgrading."
+       },
+       {
+        "term": "OpenRewrite",
+        "means": "A tool that can automate many upgrade code changes."
+       }
+      ],
+      "mixup": {
+       "myth": "Just bump the version number; Boot handles the rest.",
+       "truth": "Major versions remove deprecated APIs and change defaults (like Jackson 3 package names and behaviour). Upgrading from an old 3.x straight to 4 stacks up breakages; step through 3.5 and clear deprecations first."
+      }
+     },
+     "advanced": {
+      "tradeoffs": [
+       "Staying current gets security fixes and features; each major upgrade costs testing time.",
+       "Automated recipes (OpenRewrite) speed upgrades but still need review.",
+       "Serialisation changes are the riskiest for API contracts; compare JSON outputs before and after."
+      ],
+      "numbers": [
+       "Boot 3.5 is the last 3.x minor line; plan migrations within its support window.",
+       "Contract or snapshot tests of JSON responses catch serialisation changes early."
+      ],
+      "story": {
+       "title": "Dates changed after the upgrade",
+       "broke": "After a major upgrade, some API date fields changed format because of new serialisation defaults. Partner integrations started rejecting responses.",
+       "found": "Partner error logs began the day of the deploy; JSON diffs showed the changed fields.",
+       "fixed": "They added JSON snapshot tests for public endpoints, pinned the date format explicitly, and now diff API responses as part of every upgrade."
+      },
+      "interview": [
+       {
+        "q": "How would you upgrade a large Spring Boot 3.x service to 4?",
+        "a": "Upgrade to the latest 3.5 and fix deprecations, upgrade dependencies, run OpenRewrite recipes, follow the migration guide, compare JSON snapshots and security behaviour, run full tests, canary in production.",
+        "followUp": "What would you check first after the upgrade?"
+       },
+       {
+        "q": "Why upgrade at all if everything works?",
+        "a": "Security patches and support windows end, libraries move on, and jumping several versions later is much riskier than regular small upgrades.",
+        "followUp": "How do you make upgrades routine?"
+       }
+      ],
+      "quiz": [
+       {
+        "q": "A team on Boot 3.1 wants Boot 4. First step?",
+        "right": "Upgrade to the latest 3.5 and fix deprecation warnings",
+        "wrong": [
+         "Jump straight to 4.0",
+         "Rewrite in WebFlux",
+         "Remove all tests"
+        ],
+        "why": "Stepping through the latest 3.x surfaces removals gradually."
+       },
+       {
+        "q": "What's the best safeguard for API clients during a major upgrade?",
+        "right": "Snapshot tests of JSON responses compared before and after",
+        "wrong": [
+         "More logging",
+         "A bigger heap",
+         "Turning off validation"
+        ],
+        "why": "Serialisation changes are invisible without comparing outputs."
+       }
+      ]
+     }
     }
    ]
   }

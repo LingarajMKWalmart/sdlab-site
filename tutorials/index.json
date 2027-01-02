@@ -1,6 +1,6 @@
 {
  "format": 1,
- "version": 10,
+ "version": 11,
  "tracks": [
   {
    "id": "java",
@@ -27,7 +27,7 @@
    ],
    "blurb": "Build production services the way most Java teams do: beans, REST, data, security, testing and what happens inside.",
    "file": "tutorials/spring.json",
-   "version": 1,
+   "version": 2,
    "topics": 27
   },
   {
@@ -68,7 +68,7 @@
    ],
    "blurb": "Map Java objects to tables with Spring Data JPA, and understand the persistence context, fetching and performance traps.",
    "file": "tutorials/jpa.json",
-   "version": 1,
+   "version": 2,
    "topics": 21
   },
   {

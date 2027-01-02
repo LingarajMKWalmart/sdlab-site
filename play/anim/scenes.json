@@ -1,6 +1,6 @@
 {
  "format": 1,
- "version": 4,
+ "version": 5,
  "scenes": [
   {
    "id": "request-lifecycle",
@@ -87,14 +87,24 @@
        "a": "packet",
        "from": "browser",
        "to": "dns",
-       "label": "shop.com?"
+       "label": "shop.com?",
+       "ms": 20,
+       "carries": [
+        "DNS query: A record for shop.com",
+        "Answered by the resolver, cached for 5 min"
+       ]
       },
       {
        "a": "packet",
        "from": "dns",
        "to": "browser",
        "label": "1.2.3.4",
-       "color": "green"
+       "color": "green",
+       "ms": 0,
+       "carries": [
+        "shop.com → 1.2.3.4",
+        "TTL: 300 s"
+       ]
       }
      ]
     },
@@ -105,7 +115,15 @@
        "a": "packet",
        "from": "browser",
        "to": "lb",
-       "label": "GET /cart"
+       "label": "GET /cart",
+       "ms": 40,
+       "carries": [
+        "GET /cart HTTP/2",
+        "Host: shop.com",
+        "Cookie: session=7f3a…",
+        "Accept: application/json",
+        "(inside a TLS connection: handshake ≈ 30 ms)"
+       ]
       }
      ]
     },
@@ -120,7 +138,13 @@
        "a": "packet",
        "from": "lb",
        "to": "app",
-       "label": "GET /cart"
+       "label": "GET /cart",
+       "ms": 2,
+       "carries": [
+        "GET /cart",
+        "X-Forwarded-For: 49.36.12.8",
+        "X-Request-Id: 9b2e-41c0"
+       ]
       }
      ]
     },
@@ -131,14 +155,23 @@
        "a": "packet",
        "from": "app",
        "to": "db",
-       "label": "SELECT"
+       "label": "SELECT",
+       "ms": 8,
+       "carries": [
+        "SELECT * FROM cart_items WHERE user_id = 42",
+        "Borrowed one connection from the pool"
+       ]
       },
       {
        "a": "packet",
        "from": "db",
        "to": "app",
        "label": "rows",
-       "color": "green"
+       "color": "green",
+       "ms": 0,
+       "carries": [
+        "3 rows: shoes, socks, cap"
+       ]
       },
       {
        "a": "badge",
@@ -155,14 +188,25 @@
        "from": "app",
        "to": "lb",
        "label": "200 OK",
-       "color": "green"
+       "color": "green",
+       "ms": 10,
+       "carries": [
+        "HTTP/2 200 OK",
+        "Content-Type: application/json",
+        "Cache-Control: no-store"
+       ]
       },
       {
        "a": "packet",
        "from": "lb",
        "to": "browser",
        "label": "JSON",
-       "color": "green"
+       "color": "green",
+       "ms": 20,
+       "carries": [
+        "{\"items\": 3, \"total\": 2499}",
+        "Back over the internet to the phone"
+       ]
       }
      ]
     },
@@ -261,7 +305,12 @@
        "a": "packet",
        "from": "users",
        "to": "lb",
-       "label": "req"
+       "label": "req",
+       "ms": 20,
+       "carries": [
+        "GET /products",
+        "Host: shop.com"
+       ]
       }
      ]
     },
@@ -272,19 +321,31 @@
        "a": "packet",
        "from": "lb",
        "to": "s1",
-       "label": "#1"
+       "label": "#1",
+       "ms": 2,
+       "carries": [
+        "→ server 1 (round robin)"
+       ]
       },
       {
        "a": "packet",
        "from": "lb",
        "to": "s2",
-       "label": "#2"
+       "label": "#2",
+       "ms": 2,
+       "carries": [
+        "→ server 2"
+       ]
       },
       {
        "a": "packet",
        "from": "lb",
        "to": "s3",
-       "label": "#3"
+       "label": "#3",
+       "ms": 2,
+       "carries": [
+        "→ server 3"
+       ]
       }
      ]
     },
@@ -321,19 +382,31 @@
        "a": "packet",
        "from": "lb",
        "to": "s1",
-       "label": "#4"
+       "label": "#4",
+       "ms": 2,
+       "carries": [
+        "→ server 1"
+       ]
       },
       {
        "a": "packet",
        "from": "lb",
        "to": "s2",
-       "label": "#5"
+       "label": "#5",
+       "ms": 2,
+       "carries": [
+        "→ server 2"
+       ]
       },
       {
        "a": "packet",
        "from": "lb",
        "to": "s1",
-       "label": "#6"
+       "label": "#6",
+       "ms": 2,
+       "carries": [
+        "→ server 1"
+       ]
       }
      ]
     },
@@ -358,7 +431,11 @@
        "from": "lb",
        "to": "s3",
        "label": "#7",
-       "color": "green"
+       "color": "green",
+       "ms": 2,
+       "carries": [
+        "→ server 3"
+       ]
       }
      ]
     },
@@ -384,14 +461,22 @@
        "a": "packet",
        "from": "users",
        "to": "lb",
-       "label": "req"
+       "label": "req",
+       "ms": 20,
+       "carries": [
+        "GET /products"
+       ]
       },
       {
        "a": "packet",
        "from": "lb",
        "to": "s3",
        "label": "#8",
-       "color": "green"
+       "color": "green",
+       "ms": 2,
+       "carries": [
+        "→ server 3 (health check passed)"
+       ]
       }
      ]
     }
@@ -665,7 +750,11 @@
        "a": "packet",
        "from": "app",
        "to": "cache",
-       "label": "GET p:42"
+       "label": "GET p:42",
+       "ms": 1,
+       "carries": [
+        "GET product:42"
+       ]
       },
       {
        "a": "tint",
@@ -682,7 +771,11 @@
        "from": "cache",
        "to": "app",
        "label": "null",
-       "color": "red"
+       "color": "red",
+       "ms": 1,
+       "carries": [
+        "(nil): not in the cache"
+       ]
       }
      ]
     },
@@ -701,14 +794,22 @@
        "a": "packet",
        "from": "app",
        "to": "db",
-       "label": "SELECT 42"
+       "label": "SELECT 42",
+       "ms": 12,
+       "carries": [
+        "SELECT * FROM products WHERE id = 42"
+       ]
       },
       {
        "a": "packet",
        "from": "db",
        "to": "app",
        "label": "row",
-       "color": "green"
+       "color": "green",
+       "ms": 0,
+       "carries": [
+        "1 row: Running shoes, ₹2,499"
+       ]
       },
       {
        "a": "badge",
@@ -725,7 +826,12 @@
        "from": "app",
        "to": "cache",
        "label": "SET p:42 5m",
-       "color": "green"
+       "color": "green",
+       "ms": 1,
+       "carries": [
+        "SET product:42 {…} EX 300",
+        "Expires in 5 minutes"
+       ]
       },
       {
        "a": "tint",
@@ -750,14 +856,23 @@
        "a": "packet",
        "from": "app",
        "to": "cache",
-       "label": "GET p:42"
+       "label": "GET p:42",
+       "ms": 1,
+       "carries": [
+        "GET product:42"
+       ]
       },
       {
        "a": "packet",
        "from": "cache",
        "to": "app",
        "label": "hit",
-       "color": "green"
+       "color": "green",
+       "ms": 0,
+       "carries": [
+        "{\"name\": \"Running shoes\", \"price\": 2499}",
+        "Hit: no database call"
+       ]
       },
       {
        "a": "badge",
@@ -774,14 +889,23 @@
        "from": "app",
        "to": "db",
        "label": "UPDATE 42",
-       "color": "amber"
+       "color": "amber",
+       "ms": 10,
+       "carries": [
+        "UPDATE products SET price = 2199 WHERE id = 42"
+       ]
       },
       {
        "a": "packet",
        "from": "app",
        "to": "cache",
        "label": "DEL p:42",
-       "color": "red"
+       "color": "red",
+       "ms": 1,
+       "carries": [
+        "DEL product:42",
+        "The next read loads the new price"
+       ]
       },
       {
        "a": "tint",
@@ -800,34 +924,54 @@
        "a": "packet",
        "from": "app",
        "to": "cache",
-       "label": "GET"
+       "label": "GET",
+       "ms": 1,
+       "carries": [
+        "GET product:42"
+       ]
       },
       {
        "a": "packet",
        "from": "cache",
        "to": "app",
        "label": "miss",
-       "color": "red"
+       "color": "red",
+       "ms": 0,
+       "carries": [
+        "(nil)"
+       ]
       },
       {
        "a": "packet",
        "from": "app",
        "to": "db",
-       "label": "SELECT"
+       "label": "SELECT",
+       "ms": 12,
+       "carries": [
+        "SELECT * FROM products WHERE id = 42"
+       ]
       },
       {
        "a": "packet",
        "from": "db",
        "to": "app",
        "label": "new row",
-       "color": "green"
+       "color": "green",
+       "ms": 0,
+       "carries": [
+        "1 row: price 2199"
+       ]
       },
       {
        "a": "packet",
        "from": "app",
        "to": "cache",
        "label": "SET",
-       "color": "green"
+       "color": "green",
+       "ms": 1,
+       "carries": [
+        "SET product:42 {…} EX 300"
+       ]
       },
       {
        "a": "tint",
@@ -1477,14 +1621,22 @@
        "a": "packet",
        "from": "app",
        "to": "db",
-       "label": "SELECT orders"
+       "label": "SELECT orders",
+       "ms": 6,
+       "carries": [
+        "SELECT * FROM orders WHERE user_id = 42"
+       ]
       },
       {
        "a": "packet",
        "from": "db",
        "to": "app",
        "label": "3 orders",
-       "color": "green"
+       "color": "green",
+       "ms": 0,
+       "carries": [
+        "3 rows"
+       ]
       },
       {
        "a": "badge",
@@ -1501,14 +1653,22 @@
        "from": "app",
        "to": "db",
        "label": "customer #1",
-       "color": "amber"
+       "color": "amber",
+       "ms": 5,
+       "carries": [
+        "SELECT * FROM customers WHERE id = 7"
+       ]
       },
       {
        "a": "packet",
        "from": "db",
        "to": "app",
        "label": "row",
-       "color": "green"
+       "color": "green",
+       "ms": 0,
+       "carries": [
+        "1 row"
+       ]
       },
       {
        "a": "badge",
@@ -1525,28 +1685,44 @@
        "from": "app",
        "to": "db",
        "label": "customer #2",
-       "color": "amber"
+       "color": "amber",
+       "ms": 5,
+       "carries": [
+        "SELECT * FROM customers WHERE id = 8"
+       ]
       },
       {
        "a": "packet",
        "from": "db",
        "to": "app",
        "label": "row",
-       "color": "green"
+       "color": "green",
+       "ms": 0,
+       "carries": [
+        "1 row"
+       ]
       },
       {
        "a": "packet",
        "from": "app",
        "to": "db",
        "label": "customer #3",
-       "color": "amber"
+       "color": "amber",
+       "ms": 5,
+       "carries": [
+        "SELECT * FROM customers WHERE id = 9"
+       ]
       },
       {
        "a": "packet",
        "from": "db",
        "to": "app",
        "label": "row",
-       "color": "green"
+       "color": "green",
+       "ms": 0,
+       "carries": [
+        "1 row"
+       ]
       },
       {
        "a": "badge",
@@ -1591,14 +1767,24 @@
        "from": "app",
        "to": "db",
        "label": "JOIN FETCH",
-       "color": "green"
+       "color": "green",
+       "ms": 7,
+       "carries": [
+        "SELECT o.*, c.* FROM orders o",
+        "  JOIN customers c ON c.id = o.customer_id",
+        "  WHERE o.user_id = 42"
+       ]
       },
       {
        "a": "packet",
        "from": "db",
        "to": "app",
        "label": "orders + customers",
-       "color": "green"
+       "color": "green",
+       "ms": 0,
+       "carries": [
+        "3 rows, customers included"
+       ]
       },
       {
        "a": "tint",
@@ -1619,28 +1805,45 @@
        "a": "packet",
        "from": "app",
        "to": "db",
-       "label": "SELECT orders"
+       "label": "SELECT orders",
+       "ms": 6,
+       "carries": [
+        "SELECT * FROM orders WHERE user_id = 42"
+       ]
       },
       {
        "a": "packet",
        "from": "db",
        "to": "app",
        "label": "rows",
-       "color": "green"
+       "color": "green",
+       "ms": 0,
+       "carries": [
+        "3 rows"
+       ]
       },
       {
        "a": "packet",
        "from": "app",
        "to": "db",
        "label": "IN (1,2,3)",
-       "color": "green"
+       "color": "green",
+       "ms": 5,
+       "carries": [
+        "SELECT * FROM customers WHERE id IN (7, 8, 9)",
+        "@BatchSize: one query for all three"
+       ]
       },
       {
        "a": "packet",
        "from": "db",
        "to": "app",
        "label": "customers",
-       "color": "green"
+       "color": "green",
+       "ms": 0,
+       "carries": [
+        "3 rows"
+       ]
       },
       {
        "a": "badge",
@@ -3301,26 +3504,42 @@
        "a": "packet",
        "from": "orders",
        "to": "cb",
-       "label": "pay()"
+       "label": "pay()",
+       "ms": 1,
+       "carries": [
+        "pay(orderId = 901, ₹2,499)"
+       ]
       },
       {
        "a": "packet",
        "from": "cb",
-       "to": "pay"
+       "to": "pay",
+       "ms": 80,
+       "carries": [
+        "POST /charges"
+       ]
       },
       {
        "a": "packet",
        "from": "pay",
        "to": "cb",
        "label": "OK",
-       "color": "green"
+       "color": "green",
+       "ms": 0,
+       "carries": [
+        "201 Created"
+       ]
       },
       {
        "a": "packet",
        "from": "cb",
        "to": "orders",
        "label": "OK",
-       "color": "green"
+       "color": "green",
+       "ms": 0,
+       "carries": [
+        "OK"
+       ]
       }
      ]
     },
@@ -3336,19 +3555,32 @@
        "a": "packet",
        "from": "orders",
        "to": "cb",
-       "label": "pay()"
+       "label": "pay()",
+       "ms": 1,
+       "carries": [
+        "pay(orderId = 902)"
+       ]
       },
       {
        "a": "packet",
        "from": "cb",
-       "to": "pay"
+       "to": "pay",
+       "ms": 1000,
+       "carries": [
+        "POST /charges",
+        "No answer: the provider is overloaded"
+       ]
       },
       {
        "a": "packet",
        "from": "pay",
        "to": "cb",
        "label": "timeout",
-       "color": "red"
+       "color": "red",
+       "ms": 0,
+       "carries": [
+        "TimeoutException after 1 s"
+       ]
       },
       {
        "a": "badge",
@@ -3398,21 +3630,35 @@
        "a": "packet",
        "from": "orders",
        "to": "cb",
-       "label": "pay()"
+       "label": "pay()",
+       "ms": 1,
+       "carries": [
+        "pay(orderId = 903)",
+        "Breaker is OPEN: 5 of the last 10 calls failed"
+       ]
       },
       {
        "a": "packet",
        "from": "cb",
        "to": "fb",
        "label": "fail fast",
-       "color": "amber"
+       "color": "amber",
+       "ms": 1,
+       "carries": [
+        "Fail fast, no network call"
+       ]
       },
       {
        "a": "packet",
        "from": "fb",
        "to": "orders",
        "label": "queued",
-       "color": "amber"
+       "color": "amber",
+       "ms": 2,
+       "carries": [
+        "Order saved as PENDING_PAYMENT",
+        "Payment retried from a queue later"
+       ]
       }
      ]
     },
@@ -3434,7 +3680,11 @@
        "from": "cb",
        "to": "pay",
        "label": "trial",
-       "color": "amber"
+       "color": "amber",
+       "ms": 80,
+       "carries": [
+        "Half-open: one trial call"
+       ]
       }
      ]
     },
@@ -3450,7 +3700,11 @@
        "from": "pay",
        "to": "cb",
        "label": "OK",
-       "color": "green"
+       "color": "green",
+       "ms": 0,
+       "carries": [
+        "201 Created → breaker CLOSED"
+       ]
       },
       {
        "a": "tint",
@@ -5806,7 +6060,11 @@
        "a": "packet",
        "from": "app",
        "to": "leader",
-       "label": "UPDATE name"
+       "label": "UPDATE name",
+       "ms": 8,
+       "carries": [
+        "UPDATE users SET name = 'Raj' WHERE id = 42"
+       ]
       },
       {
        "a": "badge",
@@ -5822,14 +6080,23 @@
        "a": "packet",
        "from": "app",
        "to": "fol",
-       "label": "SELECT"
+       "label": "SELECT",
+       "ms": 4,
+       "carries": [
+        "SELECT name FROM users WHERE id = 42",
+        "Sent to a read replica"
+       ]
       },
       {
        "a": "packet",
        "from": "fol",
        "to": "app",
        "label": "Ravi",
-       "color": "red"
+       "color": "red",
+       "ms": 0,
+       "carries": [
+        "'Ravi' (the old name: the change hasn't arrived)"
+       ]
       },
       {
        "a": "tint",
@@ -5851,7 +6118,12 @@
        "from": "leader",
        "to": "fol",
        "label": "change",
-       "color": "amber"
+       "color": "amber",
+       "ms": 300,
+       "carries": [
+        "WAL record: users id 42, name = Raj",
+        "Replicas apply changes a little later"
+       ]
       },
       {
        "a": "badge",
@@ -5875,14 +6147,23 @@
        "a": "packet",
        "from": "app",
        "to": "leader",
-       "label": "SELECT"
+       "label": "SELECT",
+       "ms": 4,
+       "carries": [
+        "SELECT name FROM users WHERE id = 42",
+        "Read-your-writes: sent to the leader"
+       ]
       },
       {
        "a": "packet",
        "from": "leader",
        "to": "app",
        "label": "Raj",
-       "color": "green"
+       "color": "green",
+       "ms": 0,
+       "carries": [
+        "'Raj'"
+       ]
       },
       {
        "a": "tint",
@@ -5903,14 +6184,22 @@
        "a": "packet",
        "from": "app",
        "to": "fol",
-       "label": "SELECT"
+       "label": "SELECT",
+       "ms": 4,
+       "carries": [
+        "SELECT … (replica, later)"
+       ]
       },
       {
        "a": "packet",
        "from": "fol",
        "to": "app",
        "label": "Raj",
-       "color": "green"
+       "color": "green",
+       "ms": 0,
+       "carries": [
+        "'Raj'"
+       ]
       }
      ]
     },
@@ -5921,21 +6210,33 @@
        "a": "packet",
        "from": "app",
        "to": "leader",
-       "label": "write"
+       "label": "write",
+       "ms": 8,
+       "carries": [
+        "INSERT INTO payments …"
+       ]
       },
       {
        "a": "packet",
        "from": "leader",
        "to": "fol",
        "label": "copy",
-       "color": "blue"
+       "color": "blue",
+       "ms": 3,
+       "carries": [
+        "Synchronous copy to the follower"
+       ]
       },
       {
        "a": "packet",
        "from": "fol",
        "to": "leader",
        "label": "ack",
-       "color": "green"
+       "color": "green",
+       "ms": 0,
+       "carries": [
+        "ack: safe on two machines"
+       ]
       },
       {
        "a": "badge",
@@ -6397,7 +6698,12 @@
        "a": "packet",
        "from": "saga",
        "to": "ord",
-       "label": "create"
+       "label": "create",
+       "ms": 10,
+       "carries": [
+        "CreateOrder {\"id\": 7}",
+        "Status: PENDING"
+       ]
       },
       {
        "a": "tint",
@@ -6418,7 +6724,12 @@
        "a": "packet",
        "from": "saga",
        "to": "pay",
-       "label": "charge"
+       "label": "charge",
+       "ms": 80,
+       "carries": [
+        "Charge ₹2,499",
+        "Idempotency-Key: saga-7-pay"
+       ]
       },
       {
        "a": "tint",
@@ -6439,7 +6750,11 @@
        "a": "packet",
        "from": "saga",
        "to": "inv",
-       "label": "reserve"
+       "label": "reserve",
+       "ms": 15,
+       "carries": [
+        "Reserve 1 × shoes size 9"
+       ]
       },
       {
        "a": "tint",
@@ -6456,7 +6771,11 @@
        "from": "inv",
        "to": "saga",
        "label": "failed",
-       "color": "red"
+       "color": "red",
+       "ms": 0,
+       "carries": [
+        "Out of stock"
+       ]
       }
      ]
     },
@@ -6468,7 +6787,11 @@
        "from": "saga",
        "to": "pay",
        "label": "refund",
-       "color": "amber"
+       "color": "amber",
+       "ms": 80,
+       "carries": [
+        "Refund ₹2,499 (compensating step)"
+       ]
       },
       {
        "a": "tint",
@@ -6490,7 +6813,12 @@
        "from": "saga",
        "to": "ord",
        "label": "cancel",
-       "color": "amber"
+       "color": "amber",
+       "ms": 10,
+       "carries": [
+        "CancelOrder 7",
+        "Status: CANCELLED"
+       ]
       },
       {
        "a": "tint",
@@ -6593,14 +6921,23 @@
        "a": "packet",
        "from": "client",
        "to": "bucket",
-       "label": "req"
+       "label": "req",
+       "ms": 1,
+       "carries": [
+        "GET /search?q=shoes",
+        "X-Api-Key: k_42"
+       ]
       },
       {
        "a": "packet",
        "from": "bucket",
        "to": "api",
        "label": "✓",
-       "color": "green"
+       "color": "green",
+       "ms": 20,
+       "carries": [
+        "Token taken: 2 left"
+       ]
       },
       {
        "a": "badge",
@@ -6611,14 +6948,22 @@
        "a": "packet",
        "from": "client",
        "to": "bucket",
-       "label": "req"
+       "label": "req",
+       "ms": 1,
+       "carries": [
+        "GET /search"
+       ]
       },
       {
        "a": "packet",
        "from": "bucket",
        "to": "api",
        "label": "✓",
-       "color": "green"
+       "color": "green",
+       "ms": 20,
+       "carries": [
+        "Token taken: 1 left"
+       ]
       },
       {
        "a": "badge",
@@ -6629,14 +6974,22 @@
        "a": "packet",
        "from": "client",
        "to": "bucket",
-       "label": "req"
+       "label": "req",
+       "ms": 1,
+       "carries": [
+        "GET /search"
+       ]
       },
       {
        "a": "packet",
        "from": "bucket",
        "to": "api",
        "label": "✓",
-       "color": "green"
+       "color": "green",
+       "ms": 20,
+       "carries": [
+        "Token taken: 0 left"
+       ]
       },
       {
        "a": "badge",
@@ -6652,7 +7005,11 @@
        "a": "packet",
        "from": "client",
        "to": "bucket",
-       "label": "req"
+       "label": "req",
+       "ms": 1,
+       "carries": [
+        "GET /search"
+       ]
       },
       {
        "a": "tint",
@@ -6664,7 +7021,12 @@
        "from": "bucket",
        "to": "client",
        "label": "429",
-       "color": "red"
+       "color": "red",
+       "ms": 0,
+       "carries": [
+        "429 Too Many Requests",
+        "Retry-After: 1"
+       ]
       }
      ]
     },
@@ -6676,7 +7038,11 @@
        "from": "refill",
        "to": "bucket",
        "label": "+1",
-       "color": "green"
+       "color": "green",
+       "ms": 0,
+       "carries": [
+        "+1 token a second, up to 3"
+       ]
       },
       {
        "a": "tint",
@@ -6696,14 +7062,22 @@
        "a": "packet",
        "from": "client",
        "to": "bucket",
-       "label": "req"
+       "label": "req",
+       "ms": 1,
+       "carries": [
+        "GET /search"
+       ]
       },
       {
        "a": "packet",
        "from": "bucket",
        "to": "api",
        "label": "✓",
-       "color": "green"
+       "color": "green",
+       "ms": 20,
+       "carries": [
+        "Token taken: 0 left"
+       ]
       },
       {
        "a": "badge",
@@ -8544,7 +8918,12 @@
        "a": "packet",
        "from": "caller",
        "to": "proxy",
-       "label": "placeOrder()"
+       "label": "placeOrder()",
+       "ms": 0,
+       "carries": [
+        "placeOrder(cart)",
+        "Called through a Spring proxy"
+       ]
       }
      ]
     },
@@ -8564,7 +8943,11 @@
       {
        "a": "packet",
        "from": "proxy",
-       "to": "svc"
+       "to": "svc",
+       "ms": 0,
+       "carries": [
+        "BEGIN (the proxy opened a transaction)"
+       ]
       }
      ]
     },
@@ -8575,13 +8958,21 @@
        "a": "packet",
        "from": "svc",
        "to": "db",
-       "label": "INSERT order"
+       "label": "INSERT order",
+       "ms": 3,
+       "carries": [
+        "INSERT INTO orders …"
+       ]
       },
       {
        "a": "packet",
        "from": "svc",
        "to": "db",
-       "label": "INSERT items"
+       "label": "INSERT items",
+       "ms": 3,
+       "carries": [
+        "INSERT INTO order_items … (3 rows)"
+       ]
       }
      ]
     },
@@ -8603,7 +8994,11 @@
        "from": "proxy",
        "to": "db",
        "label": "commit",
-       "color": "green"
+       "color": "green",
+       "ms": 2,
+       "carries": [
+        "COMMIT"
+       ]
       }
      ]
     },
@@ -8625,7 +9020,11 @@
        "from": "proxy",
        "to": "db",
        "label": "rollback",
-       "color": "red"
+       "color": "red",
+       "ms": 1,
+       "carries": [
+        "ROLLBACK: an exception was thrown, nothing is saved"
+       ]
       }
      ]
     }
@@ -8880,7 +9279,14 @@
        "a": "packet",
        "from": "client",
        "to": "auth",
-       "label": "user + password"
+       "label": "user + password",
+       "ms": 60,
+       "carries": [
+        "POST /login",
+        "Content-Type: application/json",
+        "{\"user\": \"ravi\", \"password\": \"••••••\"}",
+        "Checked against a bcrypt hash (slow on purpose)"
+       ]
       },
       {
        "a": "tint",
@@ -8897,7 +9303,13 @@
        "from": "auth",
        "to": "client",
        "label": "JWT",
-       "color": "green"
+       "color": "green",
+       "ms": 5,
+       "carries": [
+        "200 OK",
+        "{\"token\": \"eyJhbGciOiJSUzI1NiJ9…\"}",
+        "Payload: {\"sub\": \"42\", \"exp\": 1735689600}"
+       ]
       },
       {
        "a": "badge",
@@ -8913,7 +9325,12 @@
        "a": "packet",
        "from": "client",
        "to": "api",
-       "label": "Bearer JWT"
+       "label": "Bearer JWT",
+       "ms": 25,
+       "carries": [
+        "GET /orders",
+        "Authorization: Bearer eyJhbGciOi…"
+       ]
       }
      ]
     },
@@ -8925,7 +9342,12 @@
        "from": "keys",
        "to": "api",
        "label": "verify",
-       "color": "green"
+       "color": "green",
+       "ms": 1,
+       "carries": [
+        "Check the signature with the public key",
+        "No call to the auth server needed"
+       ]
       },
       {
        "a": "tint",
@@ -8947,7 +9369,12 @@
        "from": "api",
        "to": "client",
        "label": "orders",
-       "color": "green"
+       "color": "green",
+       "ms": 15,
+       "carries": [
+        "200 OK",
+        "[{\"id\": 901, \"total\": 2499}, …]"
+       ]
       }
      ]
     },
@@ -9032,7 +9459,14 @@
        "a": "packet",
        "from": "browser",
        "to": "server",
-       "label": "ClientHello"
+       "label": "ClientHello",
+       "ms": 25,
+       "carries": [
+        "ClientHello",
+        "TLS 1.3, ciphers: AES-128-GCM, ChaCha20",
+        "Key share: X25519 public key",
+        "SNI: shop.com"
+       ]
       }
      ]
     },
@@ -9043,7 +9477,13 @@
        "a": "packet",
        "from": "server",
        "to": "browser",
-       "label": "cert + key share"
+       "label": "cert + key share",
+       "ms": 25,
+       "carries": [
+        "ServerHello + key share",
+        "Certificate: shop.com, signed by a CA",
+        "Finished (encrypted from here)"
+       ]
       },
       {
        "a": "badge",
@@ -9060,7 +9500,12 @@
        "from": "ca",
        "to": "browser",
        "label": "trusted",
-       "color": "green"
+       "color": "green",
+       "ms": 0,
+       "carries": [
+        "The CA signature checks out",
+        "Root certificate is built into the phone"
+       ]
       },
       {
        "a": "tint",
@@ -9108,14 +9553,24 @@
        "from": "browser",
        "to": "server",
        "label": "🔒 GET /cart",
-       "color": "green"
+       "color": "green",
+       "ms": 25,
+       "carries": [
+        "🔒 GET /cart HTTP/2",
+        "Encrypted with the shared session key"
+       ]
       },
       {
        "a": "packet",
        "from": "server",
        "to": "browser",
        "label": "🔒 200 OK",
-       "color": "green"
+       "color": "green",
+       "ms": 25,
+       "carries": [
+        "🔒 HTTP/2 200 OK",
+        "{\"items\": 3}"
+       ]
       }
      ]
     }
@@ -9188,7 +9643,13 @@
        "a": "packet",
        "from": "app",
        "to": "api",
-       "label": "pay, key abc"
+       "label": "pay, key abc",
+       "ms": 20,
+       "carries": [
+        "POST /payments",
+        "Idempotency-Key: abc",
+        "{\"order\": 901, \"amount\": 50000}"
+       ]
       },
       {
        "a": "badge",
@@ -9204,7 +9665,12 @@
        "a": "packet",
        "from": "api",
        "to": "store",
-       "label": "save abc"
+       "label": "save abc",
+       "ms": 3,
+       "carries": [
+        "INSERT INTO seen_keys (key) VALUES ('abc')",
+        "Unique constraint on key"
+       ]
       },
       {
        "a": "badge",
@@ -9215,7 +9681,11 @@
        "a": "packet",
        "from": "api",
        "to": "psp",
-       "label": "charge ₹500"
+       "label": "charge ₹500",
+       "ms": 400,
+       "carries": [
+        "Charge ₹500 to card ending 4417"
+       ]
       },
       {
        "a": "badge",
@@ -9232,14 +9702,24 @@
        "from": "api",
        "to": "app",
        "label": "lost…",
-       "color": "red"
+       "color": "red",
+       "ms": 1000,
+       "carries": [
+        "…no response: the connection dropped",
+        "The charge went through anyway"
+       ]
       },
       {
        "a": "packet",
        "from": "app",
        "to": "api",
        "label": "retry, key abc",
-       "color": "amber"
+       "color": "amber",
+       "ms": 20,
+       "carries": [
+        "POST /payments",
+        "Idempotency-Key: abc (same key)"
+       ]
       }
      ]
     },
@@ -9250,14 +9730,22 @@
        "a": "packet",
        "from": "api",
        "to": "store",
-       "label": "abc?"
+       "label": "abc?",
+       "ms": 3,
+       "carries": [
+        "SELECT result FROM seen_keys WHERE key = 'abc'"
+       ]
       },
       {
        "a": "packet",
        "from": "store",
        "to": "api",
        "label": "done",
-       "color": "green"
+       "color": "green",
+       "ms": 0,
+       "carries": [
+        "Found: charge ch_77 succeeded"
+       ]
       },
       {
        "a": "badge",
@@ -9269,7 +9757,12 @@
        "from": "api",
        "to": "app",
        "label": "same result",
-       "color": "green"
+       "color": "green",
+       "ms": 5,
+       "carries": [
+        "200 OK",
+        "{\"charge\": \"ch_77\"}  (no second charge)"
+       ]
       }
      ]
     },
@@ -9841,7 +10334,13 @@
        "a": "packet",
        "from": "u1",
        "to": "edge",
-       "label": "logo.png"
+       "label": "logo.png",
+       "ms": 8,
+       "carries": [
+        "GET /img/logo.png",
+        "Host: cdn.shop.com",
+        "Routed to the nearest edge (Mumbai)"
+       ]
       },
       {
        "a": "badge",
@@ -9857,14 +10356,25 @@
        "a": "packet",
        "from": "edge",
        "to": "origin",
-       "label": "GET"
+       "label": "GET",
+       "ms": 110,
+       "carries": [
+        "GET /img/logo.png",
+        "Cache miss at the edge: fetch from the origin in the US"
+       ]
       },
       {
        "a": "packet",
        "from": "origin",
        "to": "edge",
        "label": "logo.png",
-       "color": "green"
+       "color": "green",
+       "ms": 110,
+       "carries": [
+        "200 OK",
+        "Cache-Control: public, max-age=86400",
+        "Content-Length: 18 KB"
+       ]
       },
       {
        "a": "badge",
@@ -9891,7 +10401,12 @@
        "from": "edge",
        "to": "u1",
        "label": "logo.png",
-       "color": "green"
+       "color": "green",
+       "ms": 8,
+       "carries": [
+        "200 OK",
+        "X-Cache: Miss from cloudfront"
+       ]
       }
      ]
     },
@@ -9902,14 +10417,24 @@
        "a": "packet",
        "from": "u2",
        "to": "edge",
-       "label": "logo.png"
+       "label": "logo.png",
+       "ms": 8,
+       "carries": [
+        "GET /img/logo.png"
+       ]
       },
       {
        "a": "packet",
        "from": "edge",
        "to": "u2",
        "label": "hit",
-       "color": "green"
+       "color": "green",
+       "ms": 4,
+       "carries": [
+        "200 OK",
+        "X-Cache: Hit from cloudfront",
+        "Age: 42"
+       ]
       },
       {
        "a": "badge",
@@ -10318,14 +10843,25 @@
        "a": "packet",
        "from": "prod",
        "to": "broker",
-       "label": "order#7"
+       "label": "order#7",
+       "ms": 5,
+       "carries": [
+        "topic: orders, partition 3",
+        "key: order#7",
+        "value: {\"id\": 7, \"total\": 2499}",
+        "acks=all"
+       ]
       },
       {
        "a": "packet",
        "from": "broker",
        "to": "prod",
        "label": "ack",
-       "color": "green"
+       "color": "green",
+       "ms": 0,
+       "carries": [
+        "ack: offset 1042, written to 3 brokers"
+       ]
       }
      ]
     },
@@ -10336,14 +10872,22 @@
        "a": "packet",
        "from": "broker",
        "to": "cons",
-       "label": "order#7"
+       "label": "order#7",
+       "ms": 30,
+       "carries": [
+        "poll() → offset 1042"
+       ]
       },
       {
        "a": "packet",
        "from": "cons",
        "to": "db",
        "label": "INSERT",
-       "color": "green"
+       "color": "green",
+       "ms": 6,
+       "carries": [
+        "INSERT INTO orders (id, …) VALUES (7, …)"
+       ]
       },
       {
        "a": "badge",
@@ -10383,7 +10927,12 @@
        "from": "broker",
        "to": "cons",
        "label": "order#7 again",
-       "color": "amber"
+       "color": "amber",
+       "ms": 30,
+       "carries": [
+        "Redelivered: offset 1042",
+        "The consumer crashed before committing"
+       ]
       }
      ]
     },
@@ -10395,7 +10944,12 @@
        "from": "cons",
        "to": "db",
        "label": "UPSERT",
-       "color": "green"
+       "color": "green",
+       "ms": 6,
+       "carries": [
+        "INSERT … ON CONFLICT (id) DO UPDATE",
+        "Same row, no duplicate"
+       ]
       },
       {
        "a": "badge",
@@ -10681,14 +11235,25 @@
        "a": "packet",
        "from": "svc",
        "to": "db",
-       "label": "INSERT order"
+       "label": "INSERT order",
+       "ms": 5,
+       "carries": [
+        "BEGIN",
+        "INSERT INTO orders …"
+       ]
       },
       {
        "a": "packet",
        "from": "svc",
        "to": "ob",
        "label": "INSERT event",
-       "with": true
+       "with": true,
+       "ms": 2,
+       "carries": [
+        "INSERT INTO outbox (type, payload)",
+        "  VALUES ('OrderPlaced', {…})",
+        "COMMIT (both rows or neither)"
+       ]
       },
       {
        "a": "badge",
@@ -10709,14 +11274,24 @@
        "a": "packet",
        "from": "ob",
        "to": "relay",
-       "label": "new rows"
+       "label": "new rows",
+       "ms": 100,
+       "carries": [
+        "SELECT * FROM outbox WHERE sent = false",
+        "Polled every 100 ms (or read from the WAL with Debezium)"
+       ]
       },
       {
        "a": "packet",
        "from": "relay",
        "to": "kafka",
        "label": "OrderPlaced",
-       "color": "green"
+       "color": "green",
+       "ms": 5,
+       "carries": [
+        "topic: orders",
+        "OrderPlaced {\"id\": 7}"
+       ]
       }
      ]
     },
@@ -10756,7 +11331,12 @@
        "from": "relay",
        "to": "kafka",
        "label": "OrderPlaced",
-       "color": "green"
+       "color": "green",
+       "ms": 5,
+       "carries": [
+        "Retry after a crash: same event id",
+        "Consumers skip ids they have seen"
+       ]
       },
       {
        "a": "badge",
@@ -10860,14 +11440,22 @@
       {
        "a": "packet",
        "from": "svc",
-       "to": "db"
+       "to": "db",
+       "ms": 1000,
+       "carries": [
+        "SELECT … (the database is overloaded)"
+       ]
       },
       {
        "a": "packet",
        "from": "db",
        "to": "svc",
        "label": "timeout",
-       "color": "red"
+       "color": "red",
+       "ms": 0,
+       "carries": [
+        "timeout after 1 s"
+       ]
       }
      ]
     },
@@ -10879,7 +11467,12 @@
        "from": "a1",
        "to": "svc",
        "label": "retry",
-       "color": "red"
+       "color": "red",
+       "ms": 1000,
+       "carries": [
+        "Retry #1, right away",
+        "No backoff, no jitter"
+       ]
       },
       {
        "a": "packet",
@@ -10887,7 +11480,11 @@
        "to": "svc",
        "label": "retry",
        "color": "red",
-       "with": true
+       "with": true,
+       "ms": 1000,
+       "carries": [
+        "Retry #1"
+       ]
       },
       {
        "a": "packet",
@@ -10895,14 +11492,22 @@
        "to": "svc",
        "label": "retry",
        "color": "red",
-       "with": true
+       "with": true,
+       "ms": 1000,
+       "carries": [
+        "Retry #1"
+       ]
       },
       {
        "a": "packet",
        "from": "svc",
        "to": "db",
        "label": "×2",
-       "color": "red"
+       "color": "red",
+       "ms": 1000,
+       "carries": [
+        "3× the load on a struggling database"
+       ]
       },
       {
        "a": "tint",
@@ -10967,13 +11572,21 @@
        "a": "packet",
        "from": "a1",
        "to": "svc",
-       "label": "retry"
+       "label": "retry",
+       "ms": 1000,
+       "carries": [
+        "Retry after 200 ms + random jitter"
+       ]
       },
       {
        "a": "packet",
        "from": "a3",
        "to": "svc",
-       "label": "retry"
+       "label": "retry",
+       "ms": 1000,
+       "carries": [
+        "Retry after 450 ms + random jitter"
+       ]
       },
       {
        "a": "tint",
@@ -11274,20 +11887,35 @@
        "a": "packet",
        "from": "t",
        "to": "pool",
-       "label": "borrow"
+       "label": "borrow",
+       "ms": 1,
+       "carries": [
+        "HikariPool.getConnection()",
+        "Free connections: 3 of 10"
+       ]
       },
       {
        "a": "packet",
        "from": "pool",
        "to": "db",
-       "label": "query"
+       "label": "query",
+       "ms": 6,
+       "carries": [
+        "SELECT * FROM orders WHERE id = 901",
+        "On a connection opened at startup"
+       ]
       },
       {
        "a": "packet",
        "from": "db",
        "to": "pool",
        "label": "rows",
-       "color": "green"
+       "color": "green",
+       "ms": 0,
+       "carries": [
+        "1 row",
+        "Connection goes back to the pool"
+       ]
       },
       {
        "a": "badge",
@@ -11324,7 +11952,13 @@
        "from": "t",
        "to": "pool",
        "label": "borrow?",
-       "color": "red"
+       "color": "red",
+       "ms": 30000,
+       "carries": [
+        "HikariPool.getConnection()",
+        "Free connections: 0 of 10",
+        "Waits up to connectionTimeout = 30 s"
+       ]
       },
       {
        "a": "tint",
@@ -11617,28 +12251,44 @@
        "a": "packet",
        "from": "a1",
        "to": "cache",
-       "label": "GET"
+       "label": "GET",
+       "ms": 1,
+       "carries": [
+        "GET product:42 → (nil), just expired"
+       ]
       },
       {
        "a": "packet",
        "from": "a2",
        "to": "cache",
        "label": "GET",
-       "with": true
+       "with": true,
+       "ms": 1,
+       "carries": [
+        "GET product:42 → (nil)"
+       ]
       },
       {
        "a": "packet",
        "from": "a3",
        "to": "cache",
        "label": "GET",
-       "with": true
+       "with": true,
+       "ms": 1,
+       "carries": [
+        "GET product:42 → (nil)"
+       ]
       },
       {
        "a": "packet",
        "from": "a1",
        "to": "db",
        "label": "SELECT",
-       "color": "red"
+       "color": "red",
+       "ms": 40,
+       "carries": [
+        "SELECT … (1 of 3 identical queries)"
+       ]
       },
       {
        "a": "packet",
@@ -11646,7 +12296,11 @@
        "to": "db",
        "label": "SELECT",
        "color": "red",
-       "with": true
+       "with": true,
+       "ms": 40,
+       "carries": [
+        "SELECT … (2 of 3)"
+       ]
       },
       {
        "a": "packet",
@@ -11654,7 +12308,11 @@
        "to": "db",
        "label": "SELECT",
        "color": "red",
-       "with": true
+       "with": true,
+       "ms": 40,
+       "carries": [
+        "SELECT … (3 of 3)"
+       ]
       },
       {
        "a": "tint",
@@ -11694,7 +12352,12 @@
        "from": "a1",
        "to": "db",
        "label": "SELECT",
-       "color": "green"
+       "color": "green",
+       "ms": 12,
+       "carries": [
+        "SET NX lock:product:42 (only App 1 wins)",
+        "SELECT * FROM products WHERE id = 42"
+       ]
       },
       {
        "a": "badge",
@@ -11721,7 +12384,12 @@
        "from": "a1",
        "to": "cache",
        "label": "SET",
-       "color": "green"
+       "color": "green",
+       "ms": 1,
+       "carries": [
+        "SET product:42 {…} EX 300",
+        "DEL lock:product:42"
+       ]
       },
       {
        "a": "tint",
@@ -11738,7 +12406,11 @@
        "from": "cache",
        "to": "a2",
        "label": "hit",
-       "color": "green"
+       "color": "green",
+       "ms": 1,
+       "carries": [
+        "GET product:42 → hit"
+       ]
       },
       {
        "a": "packet",
@@ -11746,7 +12418,11 @@
        "to": "a3",
        "label": "hit",
        "color": "green",
-       "with": true
+       "with": true,
+       "ms": 1,
+       "carries": [
+        "GET product:42 → hit"
+       ]
       },
       {
        "a": "badge",
@@ -11830,14 +12506,23 @@
        "a": "packet",
        "from": "app",
        "to": "pg",
-       "label": "UPDATE"
+       "label": "UPDATE",
+       "ms": 1,
+       "carries": [
+        "UPDATE accounts SET balance = 400 WHERE id = 1"
+       ]
       },
       {
        "a": "packet",
        "from": "pg",
        "to": "wal",
        "label": "append",
-       "color": "green"
+       "color": "green",
+       "ms": 2,
+       "carries": [
+        "Append to the write-ahead log",
+        "fsync: on disk before we answer"
+       ]
       },
       {
        "a": "badge",
@@ -11854,7 +12539,11 @@
        "from": "pg",
        "to": "app",
        "label": "COMMIT ok",
-       "color": "green"
+       "color": "green",
+       "ms": 0,
+       "carries": [
+        "COMMIT ok"
+       ]
       },
       {
        "a": "badge",
@@ -11895,14 +12584,23 @@
        "from": "wal",
        "to": "pg",
        "label": "replay",
-       "color": "amber"
+       "color": "amber",
+       "ms": 0,
+       "carries": [
+        "After a crash: replay the log from the last checkpoint"
+       ]
       },
       {
        "a": "packet",
        "from": "pg",
        "to": "data",
        "label": "apply",
-       "color": "green"
+       "color": "green",
+       "ms": 5,
+       "carries": [
+        "Write the changed 8 KB page to the data file",
+        "Done later, in the background"
+       ]
       },
       {
        "a": "badge",
@@ -12026,13 +12724,22 @@
        "a": "packet",
        "from": "user",
        "to": "cmd",
-       "label": "PlaceOrder"
+       "label": "PlaceOrder",
+       "ms": 15,
+       "carries": [
+        "POST /orders",
+        "{\"cart\": 88}"
+       ]
       },
       {
        "a": "packet",
        "from": "cmd",
        "to": "wdb",
-       "label": "INSERT"
+       "label": "INSERT",
+       "ms": 6,
+       "carries": [
+        "INSERT INTO orders …"
+       ]
       },
       {
        "a": "badge",
@@ -12049,7 +12756,12 @@
        "from": "wdb",
        "to": "rdb",
        "label": "OrderPlaced",
-       "color": "amber"
+       "color": "amber",
+       "ms": 50,
+       "carries": [
+        "Event: OrderPlaced {\"id\": 7}",
+        "The read model updates a moment later"
+       ]
       },
       {
        "a": "badge",
@@ -12065,20 +12777,33 @@
        "a": "packet",
        "from": "user",
        "to": "q",
-       "label": "My orders"
+       "label": "My orders",
+       "ms": 10,
+       "carries": [
+        "GET /my-orders"
+       ]
       },
       {
        "a": "packet",
        "from": "q",
        "to": "rdb",
-       "label": "read"
+       "label": "read",
+       "ms": 2,
+       "carries": [
+        "SELECT * FROM order_summaries WHERE user = 42",
+        "Pre-joined, one row per order"
+       ]
       },
       {
        "a": "packet",
        "from": "q",
        "to": "user",
        "label": "list",
-       "color": "green"
+       "color": "green",
+       "ms": 0,
+       "carries": [
+        "[{\"id\": 7, \"status\": \"placed\"}]"
+       ]
       }
      ]
     },
